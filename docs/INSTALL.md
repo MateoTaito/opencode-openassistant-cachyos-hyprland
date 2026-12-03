@@ -1,0 +1,132 @@
+# Instalación detallada
+
+## Requisitos
+
+- CachyOS (o Arch) con Hyprland.
+- Noctalia Shell 5.6+ con soporte de plugins (API 3–56).
+- OpenCode 2.4+ con el proveedor `opencode-go` autenticado y el modelo
+  `hy4-flash` disponible.
+- PipeWire + WirePlumber.
+- `uv`, `git`, `curl`, `grim`, `libnotify`.
+- Python 3.12 (el instalador lo obtiene con `uv`; no hace falta el del sistema).
+
+Comprueba el modelo:
+
+```bash
+opencode models | grep hy4-flash
+opencode auth list
+```
+
+## Instalación automática
+
+```bash
+git clone https://github.com/MateoTaito/opencode-openassistant-cachyos-hyprland.git
+cd opencode-openassistant-cachyos-hyprland
+./install.sh
+```
+
+El script pide `sudo` solo si faltan paquetes del sistema. Después crea el
+entorno en `~/.local/share/openassistant/venv`, instala el agente, el plugin, los
+binds, el servicio systemd y los modelos de voz.
+
+## Instalación manual
+
+1. Entorno Python:
+
+```bash
+uv venv --python 3.12 ~/.local/share/openassistant/venv
+uv pip install --python ~/.local/share/openassistant/venv/bin/python -e '.[voice]'
+mkdir -p ~/.local/bin
+for b in openassistant openassistantd openassistant-launch openassistant-screenshot; do
+  ln -sf ~/.local/share/openassistant/venv/bin/$b ~/.local/bin/$b
+done
+```
+
+2. Configuración y agente:
+
+```bash
+mkdir -p ~/.config/openassistant ~/.config/opencode/agents
+cp config/config.example.toml ~/.config/openassistant/config.toml
+cp agent/openassistant.md ~/.config/opencode/agents/openassistant.md
+opencode reload
+```
+
+3. Plugin de Noctalia:
+
+```bash
+mkdir -p ~/.local/share/noctalia/plugins
+rm -rf ~/.local/share/noctalia/plugins/openassistant
+cp -r plugin ~/.local/share/noctalia/plugins/openassistant
+noctalia msg config-reload
+noctalia msg plugins enable mateotaito/openassistant
+```
+
+Añade `mateotaito/openassistant:dots` al final de `start` en la barra:
+
+```toml
+start = [ "launcher", "clock", "spacer_1", "group:g1", "mateotaito/openassistant:dots" ]
+```
+
+4. Binds de Hyprland:
+
+```bash
+openassistant render-binds
+```
+
+Asegúrate de que `~/.config/hypr/hyprland.lua` termina con:
+
+```lua
+require("config.openassistant")
+```
+
+Recarga:
+
+```bash
+hyprctl reload
+```
+
+5. Servicio:
+
+```bash
+mkdir -p ~/.config/systemd/user
+cp systemd/openassistantd.service ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now openassistantd.service
+```
+
+6. Voz:
+
+```bash
+openassistant setup-voice
+```
+
+Descarga `es_ES-davefx-medium` y el modelo Whisper `small` (unos 500 MB entre
+ambos) y hace una prueba Piper → Whisper.
+
+7. Verificación:
+
+```bash
+openassistant doctor
+openassistant status
+openassistant ask --wait "Responde solo: instalación correcta"
+```
+
+## Arranque automático
+
+`openassistantd.service` está enlazado a `graphical-session.target`. Se inicia al
+entrar en la sesión gráfica y se reinicia si falla. El plugin se carga cuando
+arranca Noctalia.
+
+## Otros equipos
+
+El repo está pensado para CachyOS + Hyprland + Noctalia. Para otra distro con
+Hyprland y Noctalia cambian los paquetes del sistema; los binds y el plugin
+siguen siendo válidos. Si no usas Noctalia, necesitarás otro frontend para el
+panel y los indicadores; el daemon y el agente de OpenCode siguen funcionando.
+
+## Desinstalación
+
+```bash
+./uninstall.sh
+./uninstall.sh --purge
+```

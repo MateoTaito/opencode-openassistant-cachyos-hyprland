@@ -1,0 +1,32 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "openassistant-cachyos"
+version = "0.1.0"
+description = "Always-on OpenCode voice/vision assistant for CachyOS + Hyprland + Noctalia"
+readme = "README.md"
+requires-python = ">=3.12"
+license = { text = "MIT" }
+authors = [{ name = "MateoTaito" }]
+dependencies = [
+  "aiohttp>=3.9,<4",
+]
+
+[project.optional-dependencies]
+voice = [
+  "faster-whisper>=1.2,<2",
+  "av>=18,<19",
+  "numpy>=2,<3",
+  "piper-tts>=1.8,<2",
+]
+
+[project.scripts]
+openassistant = "openassistant.cli:main"
+openassistantd = "openassistant.daemon:main"
+openassistant-launch = "openassistant.launch:main"
+openassistant-screenshot = "openassistant.screenshot:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/openassistant"]

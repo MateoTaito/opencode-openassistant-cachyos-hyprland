@@ -1,0 +1,224 @@
+# OpenAssistant para CachyOS + Hyprland + Noctalia
+
+Asistente permanente construido sobre **OpenCode** con el modelo
+`opencode-go/hy4-flash#none`. Ve tu pantalla bajo demanda, escucha por el
+micrófono del Arctis Nova 7P, responde con voz local (Whisper + Piper) y pide
+permiso antes de modificar archivos o ejecutar acciones sensibles.
+
+Probado en:
+
+- CachyOS rolling
+- Hyprland 0.57.2 (configuración Lua)
+- Noctalia Shell 5.6.0
+- OpenCode 2.4.4
+- Python 3.12 (gestionado con `uv`)
+
+## Qué hace
+
+- Mantiene una **sesión oculta de OpenCode** en `/home/mts` con
+  `hy4-flash#none`; no abre ninguna ventana.
+- Añade **dos círculos** en la barra de Noctalia, junto al grupo de rendimiento:
+  - **Rojo**: captura de pantalla habilitada.
+  - **Azul**: micrófono activo.
+- **Alt+X** activa/desactiva la captura de pantalla.
+- **Alt+Z** abre un panel pequeño arriba a la derecha para consultas de texto.
+- **Alt+C** activa/desactiva el micrófono.
+- Con el micrófono activo, cada frase detectada se transcribe y se envía como
+  prompt; la respuesta se muestra y se lee en voz alta.
+- Adjunta una captura actual de la pantalla a cada consulta cuando el punto rojo
+  está activo.
+- Respuestas de **máximo 2 líneas**. Si hace falta más, el modelo pregunta
+  primero si quieres la explicación larga.
+- Si la pregunta es ambigua, pregunta si quieres buscar en internet.
+- Antes de editar archivos, ejecutar shell sensible o buscar en la web, OpenCode
+  genera una solicitud de permiso que aparece en el panel y se pregunta por voz.
+- `sudo`, `su`, `mkfs`, `dd`, apagado y reinicio están bloqueados.
+
+## Atajos
+
+| Atajo | Acción |
+|---|---|
+| `Alt+X` | Captura de pantalla on/off (punto rojo) |
+| `Alt+Z` | Panel de consulta rápida |
+| `Alt+C` | Micrófono on/off (punto azul) |
+
+Los atajos se generan en `~/.config/hypr/config/openassistant.lua` desde
+`~/.config/openassistant/config.toml` con:
+
+```bash
+openassistant render-binds
+```
+
+## Instalación
+
+```bash
+git clone https://github.com/MateoTaito/opencode-openassistant-cachyos-hyprland.git
+cd opencode-openassistant-cachyos-hyprland
+./install.sh
+```
+
+El instalador:
+
+1. Comprueba CachyOS/Arch, Hyprland, Noctalia y OpenCode.
+2. Instala `grim`, `libnotify` y PipeWire si faltan (con `sudo`).
+3. Crea un entorno Python 3.12 en `~/.local/share/openassistant/venv`.
+4. Instala el agente en `~/.config/opencode/agents/openassistant.md`.
+5. Copia el plugin a `~/.local/share/noctalia/plugins/openassistant`.
+6. Añade el widget a la barra de Noctalia y habilita el plugin.
+7. Genera los binds de Hyprland.
+8. Instala y activa `openassistantd.service` como servicio de usuario.
+9. Descarga los modelos de Whisper y Piper, y prueba la voz.
+
+Opciones:
+
+```bash
+./install.sh --skip-voice      # sin micrófono/TTS
+./install.sh --skip-packages   # no usa pacman
+./install.sh --skip-bar        # no toca la barra de Noctalia
+```
+
+Si el instalador no puede añadir el widget, abre **Noctalia → Ajustes → Barra**
+y añade `mateotaito/openassistant:dots` después del grupo de rendimiento.
+
+## Uso
+
+```bash
+openassistant status
+openassistant ask --wait "¿Qué ventana tengo abierta?"
+openassistant ask --wait --long "Explícame el error del log"
+openassistant speak "Prueba de voz"
+openassistant toggle-screen
+openassistant toggle-mic
+openassistant doctor
+```
+
+Desde el panel (`Alt+Z`) escribe la pregunta y pulsa Enter. La respuesta se
+queda en el panel y se lee en voz alta.
+
+## Configuración
+
+Archivo: `~/.config/openassistant/config.toml`
+
+```toml
+[assistant]
+model = "opencode-go/hy4-flash#none"
+agent = "openassistant"
+workdir = "~"
+max_lines = 2
+max_chars = 240
+response_timeout_s = 180
+
+[screen]
+enabled = true
+mode = "on_demand"   # on_demand | off
+capture = "all"      # all | focused
+quality = 85
+
+[voice]
+enabled = true
+mic_node = "alsa_input.usb-SteelSeries_Arctis_Nova_7P-00.mono-fallback"
+fallback_to_default = true
+stt_model = "small"
+stt_language = "es"
+tts_voice = "es_ES-davefx-medium"
+vad_silence_ms = 700
+vad_threshold = 300
+
+[hotkeys]
+screen = "ALT+X"
+panel = "ALT+Z"
+mic = "ALT+C"
+```
+
+Para cambiar de modelo o de atajos: edita el archivo, reinicia el servicio y
+regenera los binds.
+
+```bash
+systemctl --user restart openassistantd.service
+openassistant render-binds
+hyprctl reload
+```
+
+## Permisos
+
+El agente `openassistant` usa el sistema de permisos de OpenCode V2:
+
+- Lectura de archivos y comandos de solo lectura habituales: permitidos.
+- Abrir apps instaladas con `openassistant-launch`: permitido.
+- Control de ventanas, volumen, media y teclado (`wtype`): permitido.
+- Editar o escribir archivos: **pregunta**.
+- Cualquier shell no listado (incluidos `rm`, `mv`, `sed -i`): **pregunta**.
+- `webfetch` y `websearch`: **pregunta**.
+- `sudo`, `su`, `mkfs`, `dd`, apagado y reinicio: **denegados**.
+
+La confirmación aparece en el panel y también se pregunta por voz cuando el
+micrófono está activo. Responde “sí” o “no”.
+
+## Privacidad
+
+- Las capturas se guardan temporalmente en `/tmp/openassistant` y se borran al
+  terminar la consulta.
+- El audio no se guarda.
+- El micrófono empieza **activo**; `Alt+C` lo apaga y el punto azul desaparece.
+- El punto rojo indica que la captura está habilitada; `Alt+X` la apaga.
+- Whisper y Piper corren localmente. Solo el texto (y la captura, si está
+  activa) se envía a OpenCode.
+- “Siempre escuchando” puede activarse con la TV o conversaciones de fondo. Si
+  te molesta, pon `enabled = false` en `[voice]` o usa `Alt+C`.
+
+## Arquitectura
+
+```
+Alt+X / Alt+Z / Alt+C
+        │
+        ▼
+openassistant (CLI) ──HTTP/SSE──► openassistantd (Python, systemd --user)
+                                      │
+                                      ├─ OpenCode (sesión oculta, hy4-flash#none)
+                                      ├─ grim (captura)
+                                      ├─ parec → faster-whisper
+                                      └─ piper → pw-play
+        ▲
+        │
+Plugin Noctalia (Luau): puntos rojo/azul + panel Alt+Z
+```
+
+- `openassistantd` es la única fuente de verdad del estado.
+- El plugin se suscribe al SSE del daemon y pinta la barra/panel.
+- OpenCode se usa a través de su API local (Basic auth del servicio ya
+  existente); no se guardan credenciales en el repo.
+- El daemon escribe `bridge.json` en `$XDG_RUNTIME_DIR/openassistant` con el
+  token local (modo 0600).
+
+Más detalle en [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## Diagnóstico
+
+```bash
+openassistant doctor
+systemctl --user status openassistantd.service
+journalctl --user -u openassistantd.service -f
+```
+
+Problemas habituales en [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
+
+## Desinstalar
+
+```bash
+./uninstall.sh          # conserva config, modelos y entorno
+./uninstall.sh --purge  # borra también config, modelos y venv
+```
+
+## Desarrollo
+
+```bash
+uv venv --python 3.12 .venv
+uv pip install -e '.[voice]'
+.venv/bin/openassistantd
+```
+
+No hay que ejecutar nada como root.
+
+## Licencia
+
+MIT. Ver [LICENSE](LICENSE).

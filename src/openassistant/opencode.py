@@ -1,0 +1,227 @@
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import re
+import subprocess
+from pathlib import Path
+from typing import Any, AsyncIterator
+
+import aiohttp
+
+from .config import STATE_DIR
+
+SERVICE_STATUS_RE = re.compile(r"https?://[^\s]+")
+
+
+class OpenCodeError(RuntimeError):
+    def __init__(self, status: int, message: str) -> None:
+        super().__init__(f"OpenCode HTTP {status}: {message}")
+        self.status = status
+        self.message = message
+
+
+class OpenCodeClient:
+    def __init__(self, model: tuple[str, str, str | None], agent: str, workdir: Path, session_title: str) -> None:
+        self.provider_id, self.model_id, self.variant = model
+        self.agent = agent
+        self.workdir = workdir
+        self.session_title = session_title
+        self.url = ""
+        self.password = ""
+        self._session: aiohttp.ClientSession | None = None
+        self.session_id = ""
+        self._session_file = STATE_DIR / "session.json"
+        self._load_session_id()
+
+    @staticmethod
+    def _read_password() -> str:
+        candidates = [
+            Path(os.environ.get("OPENCODE_CONFIG", Path.home() / ".config" / "opencode")) / "service.json",
+            Path.home() / ".config" / "opencode" / "service.json",
+        ]
+        for path in candidates:
+            try:
+                data = json.loads(path.read_text())
+            except (OSError, ValueError):
+                continue
+            password = data.get("password")
+            if isinstance(password, str) and password:
+                return password
+        raise RuntimeError("No se encontró la contraseña del servicio OpenCode (~/.config/opencode/service.json)")
+
+    @staticmethod
+    def _discover_url() -> str:
+        try:
+            result = subprocess.run(
+                ["opencode", "service", "status"],
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise RuntimeError("No se pudo ejecutar 'opencode service status'") from exc
+        output = (result.stdout or "") + "\n" + (result.stderr or "")
+        match = SERVICE_STATUS_RE.search(output)
+        if not match:
+            raise RuntimeError(f"No se pudo descubrir el servicio OpenCode: {output.strip()[:300]}")
+        return match.group(0).rstrip("/")
+
+    async def start(self) -> None:
+        self.url = await asyncio.to_thread(self._discover_url)
+        self.password = await asyncio.to_thread(self._read_password)
+        auth = aiohttp.BasicAuth("opencode", self.password)
+        self._session = aiohttp.ClientSession(auth=auth, timeout=aiohttp.ClientTimeout(total=None))
+        await self.ensure_session()
+
+    async def close(self) -> None:
+        if self._session is not None:
+            await self._session.close()
+            self._session = None
+
+    @property
+    def session(self) -> aiohttp.ClientSession:
+        if self._session is None:
+            raise RuntimeError("OpenCodeClient no iniciado")
+        return self._session
+
+    def _load_session_id(self) -> None:
+        try:
+            data = json.loads(self._session_file.read_text())
+        except (OSError, ValueError):
+            return
+        session_id = data.get("session_id")
+        if isinstance(session_id, str) and session_id.startswith("ses_"):
+            self.session_id = session_id
+
+    def _save_session_id(self) -> None:
+        STATE_DIR.mkdir(parents=True, exist_ok=True)
+        self._session_file.write_text(json.dumps({"session_id": self.session_id, "title": self.session_title}, indent=2))
+        try:
+            os.chmod(self._session_file, 0o600)
+        except OSError:
+            pass
+
+    async def request(self, method: str, path: str, body: Any = None, timeout: float = 60) -> Any:
+        async with self.session.request(method, self.url + path, json=body, timeout=timeout) as response:
+            text = await response.text()
+            if response.status >= 400:
+                raise OpenCodeError(response.status, text[:2000])
+            if not text:
+                return None
+            try:
+                return json.loads(text)
+            except ValueError:
+                return text
+
+    async def ensure_session(self) -> str:
+        if self.session_id:
+            try:
+                await self.request("GET", f"/api/session/{self.session_id}", timeout=15)
+                return self.session_id
+            except OpenCodeError as exc:
+                if exc.status != 404:
+                    raise
+                self.session_id = ""
+            except Exception:
+                self.session_id = ""
+
+        model: dict[str, Any] = {"providerID": self.provider_id, "id": self.model_id}
+        if self.variant:
+            model["variant"] = self.variant
+        body = {
+            "title": self.session_title,
+            "agent": self.agent,
+            "model": model,
+            "location": {"directory": str(self.workdir)},
+            "metadata": {"openassistant": True},
+        }
+        response = await self.request("POST", "/api/session", body, timeout=30)
+        data = response.get("data", response) if isinstance(response, dict) else response
+        session_id = data.get("id") if isinstance(data, dict) else None
+        if not isinstance(session_id, str) or not session_id.startswith("ses_"):
+            raise RuntimeError(f"OpenCode no devolvió una sesión válida: {response!r}")
+        self.session_id = session_id
+        self._save_session_id()
+        return session_id
+
+    async def prompt(self, text: str, files: list[dict[str, Any]] | None = None) -> Any:
+        body: dict[str, Any] = {"text": text}
+        if files:
+            body["files"] = files
+        return await self.request("POST", f"/api/session/{self.session_id}/prompt", body, timeout=30)
+
+    async def messages(self, limit: int = 20) -> list[dict[str, Any]]:
+        response = await self.request(
+            "GET",
+            f"/api/session/{self.session_id}/message?order=desc&limit={limit}",
+            timeout=20,
+        )
+        data = response.get("data", response) if isinstance(response, dict) else response
+        return data if isinstance(data, list) else []
+
+    @staticmethod
+    def message_text(message: dict[str, Any]) -> str:
+        parts: list[str] = []
+        for item in message.get("content") or []:
+            if isinstance(item, dict) and item.get("type") == "text":
+                text = item.get("text")
+                if isinstance(text, str) and text:
+                    parts.append(text)
+        return "\n".join(parts).strip()
+
+    async def latest_assistant_text(self) -> str:
+        for message in await self.messages(limit=30):
+            if message.get("type") != "assistant":
+                continue
+            text = self.message_text(message)
+            if text:
+                return text
+        return ""
+
+    async def permission_reply(self, request_id: str, decision: str) -> None:
+        if decision not in {"once", "always", "reject"}:
+            raise ValueError("decision must be once, always or reject")
+        await self.request(
+            "POST",
+            f"/api/session/{self.session_id}/permission/{request_id}/reply",
+            {"decision": decision},
+            timeout=20,
+        )
+
+    async def pending_permissions(self) -> list[dict[str, Any]]:
+        response = await self.request("GET", f"/api/session/{self.session_id}/permission", timeout=15)
+        data = response.get("data", response) if isinstance(response, dict) else response
+        return data if isinstance(data, list) else []
+
+    async def interrupt(self) -> None:
+        await self.request("POST", f"/api/session/{self.session_id}/interrupt", {}, timeout=15)
+
+    async def events(self) -> AsyncIterator[dict[str, Any]]:
+        """Yield OpenCode SSE events forever, reconnecting on failure."""
+        while True:
+            try:
+                headers = {"Accept": "text/event-stream"}
+                async with self.session.get(self.url + "/api/event", headers=headers, timeout=None) as response:
+                    if response.status >= 400:
+                        body = await response.text()
+                        raise OpenCodeError(response.status, body[:500])
+                    async for raw in response.content:
+                        line = raw.decode("utf-8", errors="replace").strip()
+                        if not line or line.startswith(":") or not line.startswith("data:"):
+                            continue
+                        payload = line[5:].strip()
+                        if not payload:
+                            continue
+                        try:
+                            event = json.loads(payload)
+                        except ValueError:
+                            continue
+                        if isinstance(event, dict):
+                            yield event
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                await asyncio.sleep(2)

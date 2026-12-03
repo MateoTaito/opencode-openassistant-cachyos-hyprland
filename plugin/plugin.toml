@@ -1,0 +1,29 @@
+id = "mateotaito/openassistant"
+name = "OpenAssistant"
+version = "0.1.0"
+plugin_api = 56
+author = "MateoTaito"
+license = "MIT"
+icon = "robot"
+description = "Asistente permanente con OpenCode, visión de pantalla y voz para CachyOS + Hyprland."
+tags = ["ai", "assistant", "hyprland", "productivity"]
+dependencies = ["grim"]
+
+[[widget]]
+id = "dots"
+entry = "dots.luau"
+hover_highlight = false
+
+[[panel]]
+id = "panel"
+entry = "panel.luau"
+width = 430
+height = "content"
+max_height = 480
+placement = "floating"
+position = "top_right"
+dismiss_on_outside_click = true
+
+[[service]]
+id = "bridge"
+entry = "bridge.luau"

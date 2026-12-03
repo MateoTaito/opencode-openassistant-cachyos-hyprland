@@ -1,0 +1,42 @@
+# Plugin Noctalia: OpenAssistant
+
+Este plugin aporta la interfaz de OpenAssistant dentro de Noctalia:
+
+- `dots`: dos círculos en la barra. Rojo = captura de pantalla activa;
+  azul = micrófono activo.
+- `panel`: panel flotante arriba a la derecha para consultas de texto y
+  permisos. Se abre con `Alt+Z` o con `noctalia msg panel-toggle
+  mateotaito/openassistant:panel`.
+- `bridge`: servicio sin interfaz que se suscribe al SSE del daemon local y
+  comparte el estado `oa` con el widget y el panel.
+
+## Instalación
+
+El instalador del repo copia este directorio a
+`~/.local/share/noctalia/plugins/openassistant` y ejecuta:
+
+```bash
+noctalia msg config-reload
+noctalia msg plugins enable mateotaito/openassistant
+```
+
+Para desarrollo, los cambios en los `.luau` se recargan en caliente. Los cambios
+en `plugin.toml` requieren `noctalia msg config-reload`.
+
+## Configuración de la barra
+
+Añade el widget después del grupo de rendimiento:
+
+```toml
+[bar.default]
+start = [ "launcher", "clock", "spacer_1", "group:g1", "mateotaito/openassistant:dots" ]
+```
+
+## Dependencias
+
+- `grim` para las capturas.
+- El binario `openassistant` en `PATH` (lo instala el repo).
+- El daemon `openassistantd` activo.
+
+`plugin_api = 56`; pensado para Noctalia 5.6.0. Si tu versión soporta otro rango,
+ajusta el valor en `plugin.toml`.

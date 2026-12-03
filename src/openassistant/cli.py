@@ -1,0 +1,409 @@
+from __future__ import annotations
+
+import argparse
+import importlib.util
+import json
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+from typing import Any
+
+from .config import CONFIG_PATH, RUNTIME_DIR, load_config
+
+PLUGIN_ID = "mateotaito/openassistant"
+PLUGIN_DIR = Path.home() / ".local" / "share" / "noctalia" / "plugins" / "openassistant"
+AGENT_PATH = Path.home() / ".config" / "opencode" / "agents" / "openassistant.md"
+BINDS_PATH = Path.home() / ".config" / "hypr" / "config" / "openassistant.lua"
+HYPRLAND_LUA = Path.home() / ".config" / "hypr" / "hyprland.lua"
+
+
+def bridge_info() -> dict[str, Any]:
+    path = RUNTIME_DIR / "bridge.json"
+    try:
+        data = json.loads(path.read_text())
+    except (OSError, ValueError) as exc:
+        raise RuntimeError(f"No hay bridge del daemon en {path}. ¿Está activo openassistantd?") from exc
+    if not isinstance(data, dict) or not data.get("url") or not data.get("token"):
+        raise RuntimeError("bridge.json inválido")
+    return data
+
+
+def api(method: str, path: str, body: dict[str, Any] | None = None, timeout: float = 30) -> dict[str, Any]:
+    info = bridge_info()
+    data = json.dumps(body).encode() if body is not None else None
+    request = urllib.request.Request(
+        str(info["url"]).rstrip("/") + path,
+        data=data,
+        method=method,
+        headers={
+            "Authorization": "Bearer " + str(info["token"]),
+            "Content-Type": "application/json",
+        },
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            raw = response.read()
+            return json.loads(raw) if raw else {}
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode(errors="replace")
+        raise RuntimeError(f"HTTP {exc.code}: {detail}") from exc
+    except urllib.error.URLError as exc:
+        raise RuntimeError(f"No se pudo conectar al daemon: {exc}") from exc
+
+
+def cmd_status(_: argparse.Namespace) -> int:
+    data = api("GET", "/state")
+    state = data.get("data", data)
+    print(json.dumps(state, indent=2, ensure_ascii=False))
+    return 0
+
+
+def cmd_ask(args: argparse.Namespace) -> int:
+    text = " ".join(args.text).strip()
+    if not text:
+        print("Uso: openassistant ask <texto>", file=sys.stderr)
+        return 2
+    api("POST", "/ask", {"text": text, "allow_long": args.long})
+    if not args.wait:
+        print("Enviado.")
+        return 0
+    deadline = time.time() + args.timeout
+    started = False
+    while time.time() < deadline:
+        state = api("GET", "/state").get("data", {})
+        if state.get("last_query") == text:
+            started = True
+        if started and state.get("answer") and not state.get("busy"):
+            print(state["answer"])
+            return 0
+        if started and state.get("error") and not state.get("busy"):
+            print(state["error"], file=sys.stderr)
+            return 1
+        time.sleep(0.35)
+    print("Tiempo de espera agotado.", file=sys.stderr)
+    return 1
+
+
+def cmd_toggle(kind: str) -> int:
+    path = "/toggle-screen" if kind == "screen" else "/toggle-mic"
+    data = api("POST", path, {})
+    print(json.dumps(data, ensure_ascii=False))
+    return 0
+
+
+def cmd_interrupt(_: argparse.Namespace) -> int:
+    print(json.dumps(api("POST", "/interrupt", {}), ensure_ascii=False))
+    return 0
+
+
+def cmd_speak(args: argparse.Namespace) -> int:
+    text = " ".join(args.text).strip()
+    if not text:
+        print("Uso: openassistant speak <texto>", file=sys.stderr)
+        return 2
+    print(json.dumps(api("POST", "/speak", {"text": text}), ensure_ascii=False))
+    return 0
+
+
+def _download(url: str, dest: Path) -> None:
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dest.with_suffix(dest.suffix + ".part")
+    print(f"Descargando {dest.name}...")
+    with urllib.request.urlopen(url, timeout=120) as response, tmp.open("wb") as fh:
+        shutil.copyfileobj(response, fh)
+    tmp.replace(dest)
+
+
+def cmd_setup_voice(args: argparse.Namespace) -> int:
+    cfg = load_config()
+    voice = args.voice or cfg.voice.tts_voice
+    parts = voice.split("-")
+    if len(parts) != 3 or "_" not in parts[0]:
+        print(f"Nombre de voz Piper no válido: {voice}", file=sys.stderr)
+        return 2
+    locale, speaker, quality = parts
+    language = locale.split("_", 1)[0]
+    model_dir = Path.home() / ".local" / "share" / "openassistant" / "models" / "piper"
+    onnx = model_dir / f"{voice}.onnx"
+    config_json = model_dir / f"{voice}.onnx.json"
+    base = f"https://huggingface.co/rhasspy/piper-voices/resolve/main/{language}/{locale}/{speaker}/{quality}/{voice}"
+    try:
+        if not onnx.exists():
+            _download(base + ".onnx", onnx)
+        if not config_json.exists():
+            _download(base + ".onnx.json", config_json)
+    except Exception as exc:
+        print(f"No se pudo descargar la voz: {exc}", file=sys.stderr)
+        return 1
+
+    piper = Path(sys.executable).with_name("piper")
+    if not piper.exists():
+        print("Falta el binario piper. Instala con: uv pip install piper-tts", file=sys.stderr)
+        return 1
+    print("Cargando Whisper (puede descargar el modelo la primera vez)...")
+    try:
+        from faster_whisper import WhisperModel
+
+        model = WhisperModel(cfg.voice.stt_model, device="cpu", compute_type="int8")
+    except Exception as exc:
+        print(f"No se pudo cargar Whisper: {exc}", file=sys.stderr)
+        return 1
+    phrase = "Hola, esta es una prueba de voz de OpenAssistant."
+    wav_path = Path(tempfile.gettempdir()) / "openassistant-voice-test.wav"
+    result = subprocess.run(
+        [str(piper), "-m", str(onnx), "-f", str(wav_path)],
+        input=phrase.encode(),
+        capture_output=True,
+        timeout=120,
+    )
+    if result.returncode != 0:
+        print(f"Piper falló: {result.stderr.decode(errors='replace')[:500]}", file=sys.stderr)
+        return 1
+    segments, info = model.transcribe(str(wav_path), language=cfg.voice.stt_language, beam_size=1, vad_filter=True)
+    transcript = " ".join(segment.text.strip() for segment in segments).strip()
+    wav_path.unlink(missing_ok=True)
+    print(f"Idioma: {info.language} ({info.language_probability:.2f})")
+    print(f"Transcripción de la prueba: {transcript}")
+    print("Voz y STT listos.")
+    return 0
+
+
+def cmd_render_binds(_: argparse.Namespace) -> int:
+    cfg = load_config()
+    def key(value: str) -> str:
+        return " + ".join(part.strip() for part in value.split("+") if part.strip())
+    content = f"""-- Generado por openassistant. No editar a mano: usa `openassistant render-binds`.
+hl.bind("{key(cfg.hotkeys.screen)}", hl.dsp.exec_cmd("openassistant toggle-screen"))
+hl.bind("{key(cfg.hotkeys.panel)}", hl.dsp.exec_cmd("noctalia msg panel-toggle {PLUGIN_ID}:panel"))
+hl.bind("{key(cfg.hotkeys.mic)}", hl.dsp.exec_cmd("openassistant toggle-mic"))
+"""
+    BINDS_PATH.parent.mkdir(parents=True, exist_ok=True)
+    BINDS_PATH.write_text(content)
+    print(f"Escrito {BINDS_PATH}")
+    return 0
+
+
+def _check(label: str, ok: bool, detail: str = "", warn: bool = False) -> bool:
+    mark = "OK  " if ok else ("WARN" if warn else "FAIL")
+    print(f"[{mark}] {label}" + (f": {detail}" if detail else ""))
+    return ok or warn
+
+
+def _cmd_ok(*args: str) -> bool:
+    return shutil.which(args[0]) is not None
+
+
+def _run(args: list[str], timeout: float = 10) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(args, capture_output=True, text=True, timeout=timeout, check=False)
+
+
+def cmd_doctor(_: argparse.Namespace) -> int:
+    print("OpenAssistant doctor\n")
+    failures = 0
+    warnings = 0
+
+    def fail() -> None:
+        nonlocal failures
+        failures += 1
+
+    def warn() -> None:
+        nonlocal warnings
+        warnings += 1
+
+    os_release = Path("/etc/os-release").read_text(errors="replace") if Path("/etc/os-release").exists() else ""
+    if "CachyOS" in os_release or "cachyos" in os_release:
+        _check("CachyOS", True)
+    else:
+        _check("CachyOS", False, "no detectado", warn=True)
+        warn()
+
+    if shutil.which("hyprctl"):
+        result = _run(["hyprctl", "version"])
+        _check("Hyprland", result.returncode == 0, (result.stdout.splitlines() or [""])[0])
+        if result.returncode != 0:
+            fail()
+    else:
+        _check("Hyprland", False, "hyprctl no está en PATH")
+        fail()
+
+    if shutil.which("noctalia"):
+        result = _run(["noctalia", "--version"])
+        _check("Noctalia", result.returncode == 0, (result.stdout or result.stderr).strip())
+        if result.returncode != 0:
+            fail()
+    else:
+        _check("Noctalia", False, "noctalia no está en PATH")
+        fail()
+
+    if shutil.which("opencode"):
+        result = _run(["opencode", "--version"])
+        _check("OpenCode", result.returncode == 0, (result.stdout or "").strip())
+        if result.returncode != 0:
+            fail()
+    else:
+        _check("OpenCode", False, "opencode no está en PATH")
+        fail()
+
+    try:
+        info = bridge_info()
+        health = api("GET", "/health")
+        _check("Daemon", bool(health.get("ok")), str(info.get("url", "")))
+    except Exception as exc:
+        _check("Daemon", False, str(exc))
+        fail()
+
+    if AGENT_PATH.exists():
+        agent = AGENT_PATH.read_text(errors="replace")
+        _check("Agente OpenCode", True, str(AGENT_PATH))
+        if "hy4-flash" not in agent:
+            _check("Modelo del agente", False, "no menciona hy4-flash", warn=True)
+            warn()
+    else:
+        _check("Agente OpenCode", False, str(AGENT_PATH))
+        fail()
+
+    for binary, required in (("grim", True), ("parec", True), ("notify-send", False)):
+        if shutil.which(binary):
+            _check(f"Binario {binary}", True)
+        else:
+            _check(f"Binario {binary}", False, "no instalado", warn=not required)
+            if required:
+                fail()
+            else:
+                warn()
+
+    cfg_for_paths = load_config()
+    piper_bin = Path(sys.executable).with_name("piper")
+    if piper_bin.exists():
+        _check("Piper", True, str(piper_bin))
+    else:
+        _check("Piper", False, "no instalado en el venv", warn=True)
+        warn()
+    if importlib.util.find_spec("faster_whisper") is not None:
+        _check("faster-whisper", True)
+    else:
+        _check("faster-whisper", False, "no instalado en el venv", warn=True)
+        warn()
+    piper_model = Path.home() / ".local" / "share" / "openassistant" / "models" / "piper" / f"{cfg_for_paths.voice.tts_voice}.onnx"
+    if piper_model.exists():
+        _check("Modelo Piper", True, str(piper_model))
+    else:
+        _check("Modelo Piper", False, str(piper_model), warn=True)
+        warn()
+    if shutil.which("pw-play"):
+        _check("Reproductor de voz", True, shutil.which("pw-play") or "")
+    else:
+        _check("Reproductor de voz", False, "falta pw-play", warn=True)
+        warn()
+
+    if PLUGIN_DIR.joinpath("plugin.toml").exists():
+        _check("Plugin Noctalia", True, str(PLUGIN_DIR))
+    else:
+        _check("Plugin Noctalia", False, str(PLUGIN_DIR))
+        fail()
+
+    if shutil.which("noctalia"):
+        result = _run(["noctalia", "msg", "plugins", "list"])
+        line = next((ln for ln in result.stdout.splitlines() if PLUGIN_ID in ln), "")
+        if line:
+            enabled = "disabled" not in line
+            _check("Plugin habilitado", enabled, line.strip())
+            if not enabled:
+                fail()
+        else:
+            _check("Plugin habilitado", False, "no aparece en `noctalia msg plugins list`", warn=True)
+            warn()
+
+    if BINDS_PATH.exists():
+        _check("Binds Hyprland", True, str(BINDS_PATH))
+    else:
+        _check("Binds Hyprland", False, str(BINDS_PATH))
+        fail()
+
+    if HYPRLAND_LUA.exists() and 'config.openassistant' in HYPRLAND_LUA.read_text(errors="replace"):
+        _check("Require de Hyprland", True, str(HYPRLAND_LUA))
+    else:
+        _check("Require de Hyprland", False, "falta require(\"config.openassistant\")", warn=True)
+        warn()
+
+    if CONFIG_PATH.exists():
+        _check("Configuración", True, str(CONFIG_PATH))
+    else:
+        _check("Configuración", False, str(CONFIG_PATH))
+        fail()
+
+    try:
+        cfg = load_config()
+        if shutil.which("pactl"):
+            result = _run(["pactl", "list", "short", "sources"])
+            if cfg.voice.mic_node in result.stdout:
+                _check("Micrófono Arctis", True, cfg.voice.mic_node)
+            else:
+                _check("Micrófono Arctis", False, f"no aparece {cfg.voice.mic_node}", warn=True)
+                warn()
+    except Exception as exc:
+        _check("Configuración válida", False, str(exc))
+        fail()
+
+    print(f"\nResultado: {failures} fallo(s), {warnings} advertencia(s).")
+    return 1 if failures else 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="openassistant", description="OpenAssistant para CachyOS + Hyprland")
+    parser.add_argument("--version", action="version", version="openassistant 0.1.0")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p = sub.add_parser("status", help="Muestra el estado del daemon")
+    p.set_defaults(func=cmd_status)
+
+    p = sub.add_parser("ask", help="Envía una consulta de texto")
+    p.add_argument("text", nargs="+")
+    p.add_argument("--wait", action="store_true", help="Espera y muestra la respuesta")
+    p.add_argument("--long", action="store_true", help="Permite una respuesta larga")
+    p.add_argument("--timeout", type=float, default=180)
+    p.set_defaults(func=cmd_ask)
+
+    p = sub.add_parser("toggle-screen", help="Activa/desactiva la captura de pantalla")
+    p.set_defaults(func=lambda _: cmd_toggle("screen"))
+
+    p = sub.add_parser("toggle-mic", help="Activa/desactiva el micrófono")
+    p.set_defaults(func=lambda _: cmd_toggle("mic"))
+
+    p = sub.add_parser("interrupt", help="Interrumpe la consulta actual")
+    p.set_defaults(func=cmd_interrupt)
+
+    p = sub.add_parser("speak", help="Hace hablar al asistente (prueba de TTS)")
+    p.add_argument("text", nargs="+")
+    p.set_defaults(func=cmd_speak)
+
+    p = sub.add_parser("setup-voice", help="Descarga y prueba los modelos de voz")
+    p.add_argument("--voice", default=None, help="Nombre de voz Piper (ej. es_ES-davefx-medium)")
+    p.set_defaults(func=cmd_setup_voice)
+
+    p = sub.add_parser("render-binds", help="Genera los binds de Hyprland desde la config")
+    p.set_defaults(func=cmd_render_binds)
+
+    p = sub.add_parser("doctor", help="Comprueba la instalación")
+    p.set_defaults(func=cmd_doctor)
+
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    try:
+        return int(args.func(args))
+    except Exception as exc:
+        print(f"openassistant: {exc}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

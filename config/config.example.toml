@@ -1,0 +1,48 @@
+# OpenAssistant configuration
+# Model used by the hidden OpenCode session. Variant is optional: provider/model#variant.
+[assistant]
+model = "opencode-go/hy4-flash#none"
+agent = "openassistant"
+workdir = "~"
+max_lines = 2
+max_chars = 240
+language = "es"
+session_title = "OpenAssistant"
+response_timeout_s = 180
+queue_size = 4
+
+[server]
+host = "127.0.0.1"
+port = 8765
+
+[screen]
+# The red dot. on_demand captures a screenshot when you ask something.
+enabled = true
+mode = "on_demand"
+capture = "all"          # all | focused
+quality = 85
+scale = 1.0
+keep_screenshots = false
+
+[voice]
+# The blue dot. Phase 2 installs the local STT/TTS stack and turns this on.
+enabled = true
+mic_node = "alsa_input.usb-SteelSeries_Arctis_Nova_7P-00.mono-fallback"
+fallback_to_default = true
+stt_model = "small"
+stt_language = "es"
+tts_engine = "piper"
+tts_voice = "es_ES-davefx-medium"
+vad_silence_ms = 700
+vad_threshold = 300
+pause_while_speaking = true
+sample_rate = 16000
+
+[privacy]
+log_prompts = false
+keep_audio = false
+
+[hotkeys]
+screen = "ALT+X"
+panel = "ALT+Z"
+mic = "ALT+C"

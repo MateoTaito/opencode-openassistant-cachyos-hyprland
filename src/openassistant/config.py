@@ -1,0 +1,237 @@
+from __future__ import annotations
+
+import os
+import tomllib
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+HOME = Path.home()
+CONFIG_PATH = Path(
+    os.environ.get("OPENASSISTANT_CONFIG", HOME / ".config" / "openassistant" / "config.toml")
+).expanduser()
+STATE_DIR = Path(
+    os.environ.get("OPENASSISTANT_STATE_DIR", HOME / ".local" / "state" / "openassistant")
+).expanduser()
+RUNTIME_DIR = Path(
+    os.environ.get("OPENASSISTANT_RUNTIME_DIR", Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")) / "openassistant")
+).expanduser()
+
+
+def _expand(path: str | Path) -> Path:
+    return Path(path).expanduser()
+
+
+def _merge(base: dict[str, Any], incoming: dict[str, Any]) -> dict[str, Any]:
+    out = dict(base)
+    for key, value in incoming.items():
+        if isinstance(value, dict) and isinstance(out.get(key), dict):
+            out[key] = _merge(out[key], value)
+        else:
+            out[key] = value
+    return out
+
+
+@dataclass(slots=True)
+class AssistantConfig:
+    model: str = "opencode-go/hy4-flash#none"
+    agent: str = "openassistant"
+    workdir: str = str(HOME)
+    max_lines: int = 2
+    max_chars: int = 240
+    language: str = "es"
+    session_title: str = "OpenAssistant"
+    response_timeout_s: int = 180
+    queue_size: int = 4
+
+
+@dataclass(slots=True)
+class ServerConfig:
+    host: str = "127.0.0.1"
+    port: int = 8765
+
+
+@dataclass(slots=True)
+class ScreenConfig:
+    enabled: bool = True
+    mode: str = "on_demand"  # on_demand | off
+    capture: str = "all"  # all | focused
+    quality: int = 85
+    scale: float = 1.0
+    keep_screenshots: bool = False
+
+
+@dataclass(slots=True)
+class VoiceConfig:
+    enabled: bool = False
+    mic_node: str = "alsa_input.usb-SteelSeries_Arctis_Nova_7P-00.mono-fallback"
+    fallback_to_default: bool = True
+    stt_model: str = "small"
+    stt_language: str = "es"
+    tts_engine: str = "piper"
+    tts_voice: str = "es_ES-davefx-medium"
+    vad_silence_ms: int = 700
+    vad_threshold: int = 300
+    pause_while_speaking: bool = True
+    sample_rate: int = 16000
+
+
+@dataclass(slots=True)
+class PrivacyConfig:
+    log_prompts: bool = False
+    keep_audio: bool = False
+
+
+@dataclass(slots=True)
+class HotkeysConfig:
+    screen: str = "ALT+X"
+    panel: str = "ALT+Z"
+    mic: str = "ALT+C"
+
+
+@dataclass(slots=True)
+class Config:
+    assistant: AssistantConfig = field(default_factory=AssistantConfig)
+    server: ServerConfig = field(default_factory=ServerConfig)
+    screen: ScreenConfig = field(default_factory=ScreenConfig)
+    voice: VoiceConfig = field(default_factory=VoiceConfig)
+    privacy: PrivacyConfig = field(default_factory=PrivacyConfig)
+    hotkeys: HotkeysConfig = field(default_factory=HotkeysConfig)
+
+    @property
+    def workdir(self) -> Path:
+        return _expand(self.assistant.workdir)
+
+    @property
+    def model(self) -> tuple[str, str, str | None]:
+        value = self.assistant.model
+        variant: str | None = None
+        if "#" in value:
+            value, variant = value.split("#", 1)
+        if "/" not in value:
+            raise ValueError(f"model must look like provider/model#variant, got {self.assistant.model!r}")
+        provider, model = value.split("/", 1)
+        return provider, model, variant
+
+
+DEFAULTS: dict[str, Any] = {
+    "assistant": {
+        "model": "opencode-go/hy4-flash#none",
+        "agent": "openassistant",
+        "workdir": str(HOME),
+        "max_lines": 2,
+        "max_chars": 240,
+        "language": "es",
+        "session_title": "OpenAssistant",
+        "response_timeout_s": 180,
+        "queue_size": 4,
+    },
+    "server": {"host": "127.0.0.1", "port": 8765},
+    "screen": {
+        "enabled": True,
+        "mode": "on_demand",
+        "capture": "all",
+        "quality": 85,
+        "scale": 1.0,
+        "keep_screenshots": False,
+    },
+    "voice": {
+        "enabled": False,
+        "mic_node": "alsa_input.usb-SteelSeries_Arctis_Nova_7P-00.mono-fallback",
+        "fallback_to_default": True,
+        "stt_model": "small",
+        "stt_language": "es",
+        "tts_engine": "piper",
+        "tts_voice": "es_ES-davefx-medium",
+        "vad_silence_ms": 700,
+        "vad_threshold": 300,
+        "pause_while_speaking": True,
+        "sample_rate": 16000,
+    },
+    "privacy": {"log_prompts": False, "keep_audio": False},
+    "hotkeys": {"screen": "ALT+X", "panel": "ALT+Z", "mic": "ALT+C"},
+}
+
+
+def load_config(path: Path | None = None) -> Config:
+    config_path = (path or CONFIG_PATH).expanduser()
+    raw: dict[str, Any] = {}
+    if config_path.exists():
+        with config_path.open("rb") as fh:
+            raw = tomllib.load(fh)
+    data = _merge(DEFAULTS, raw)
+    cfg = Config(
+        assistant=AssistantConfig(**data["assistant"]),
+        server=ServerConfig(**data["server"]),
+        screen=ScreenConfig(**data["screen"]),
+        voice=VoiceConfig(**data["voice"]),
+        privacy=PrivacyConfig(**data["privacy"]),
+        hotkeys=HotkeysConfig(**data["hotkeys"]),
+    )
+    if cfg.screen.mode not in {"on_demand", "off"}:
+        raise ValueError("screen.mode must be 'on_demand' or 'off'")
+    if cfg.screen.capture not in {"all", "focused"}:
+        raise ValueError("screen.capture must be 'all' or 'focused'")
+    if not (0 <= cfg.screen.quality <= 100):
+        raise ValueError("screen.quality must be 0..100")
+    return cfg
+
+
+def ensure_dirs() -> None:
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    RUNTIME_DIR.mkdir(parents=True, exist_ok=True)
+    try:
+        os.chmod(STATE_DIR, 0o700)
+        os.chmod(RUNTIME_DIR, 0o700)
+    except OSError:
+        pass
+
+
+EXAMPLE_CONFIG = """# OpenAssistant configuration
+# Model used by the hidden OpenCode session. Variant is optional: provider/model#variant.
+[assistant]
+model = "opencode-go/hy4-flash#none"
+agent = "openassistant"
+workdir = "~"
+max_lines = 2
+max_chars = 240
+language = "es"
+session_title = "OpenAssistant"
+response_timeout_s = 180
+queue_size = 4
+
+[server]
+host = "127.0.0.1"
+port = 8765
+
+[screen]
+# The red dot. on_demand captures a screenshot when you ask something.
+enabled = true
+mode = "on_demand"
+capture = "all"          # all | focused
+quality = 85
+scale = 1.0
+keep_screenshots = false
+
+[voice]
+# The blue dot. Phase 2 installs the local STT/TTS stack and turns this on.
+enabled = false
+mic_node = "alsa_input.usb-SteelSeries_Arctis_Nova_7P-00.mono-fallback"
+fallback_to_default = true
+stt_model = "small"
+stt_language = "es"
+tts_engine = "piper"
+tts_voice = "es_ES-davefx-medium"
+vad_silence_ms = 700
+pause_while_speaking = true
+sample_rate = 16000
+
+[privacy]
+log_prompts = false
+keep_audio = false
+
+[hotkeys]
+screen = "ALT+X"
+panel = "ALT+Z"
+mic = "ALT+C"
+"""

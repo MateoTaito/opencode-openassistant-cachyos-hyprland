@@ -1,0 +1,228 @@
+--!nonstrict
+-- Small Alt+Z query panel. The daemon is the source of truth; this panel only
+-- renders shared state and posts user actions.
+local api = require("./lib/api.luau")
+
+local state = {}
+local dirty = true
+local open_count = 0
+local draft = ""
+local local_error = ""
+
+local function trim(value)
+  return (tostring(value or ""):gsub("^%s+", ""):gsub("%s+$", ""))
+end
+
+local function status_text()
+  if state.online == false then
+    return "Sin daemon"
+  end
+  if state.permission then
+    return "Permiso pendiente"
+  end
+  if state.busy then
+    return "Pensando…"
+  end
+  if state.error and state.error ~= "" then
+    return "Error"
+  end
+  return "Listo"
+end
+
+local function answer_text()
+  if local_error ~= "" then
+    return local_error
+  end
+  if state.permission then
+    local permission = state.permission
+    local resources = permission.resources or {}
+    local action = tostring(permission.action or "acción")
+    local detail = table.concat(resources, "\n")
+    if detail == "" then
+      detail = tostring(permission.message or "El modelo necesita tu permiso.")
+    end
+    return "Permiso para " .. action .. ":\n" .. detail
+  end
+  if state.busy and state.streaming and state.streaming ~= "" then
+    return state.streaming
+  end
+  if state.busy then
+    return "Pensando…"
+  end
+  if state.error and state.error ~= "" then
+    return state.error
+  end
+  if state.answer and state.answer ~= "" then
+    return state.answer
+  end
+  return "Escribe una pregunta o pulsa Alt+Z para cerrar."
+end
+
+local function permission_buttons()
+  if not state.permission then
+    return nil
+  end
+  return ui.row({ gap = 8, align = "center" }, {
+    ui.button({ text = "Permitir", onClick = "onAllowOnce" }),
+    ui.button({ text = "Siempre", onClick = "onAllowAlways" }),
+    ui.button({ text = "Rechazar", onClick = "onReject" }),
+  })
+end
+
+local function render()
+  dirty = false
+  local header = ui.row({ align = "center", gap = 8 }, {
+    ui.label({ text = "OpenAssistant", fontSize = 16, fontWeight = "bold", color = "on_surface", flexGrow = 1 }),
+    ui.label({ text = status_text(), fontSize = 12, color = "on_surface_variant" }),
+    ui.button({ glyph = "x", onClick = "onClose" }),
+  })
+
+  local body = {
+    header,
+    ui.scroll({ flexGrow = 1, gap = 8 }, {
+      ui.label({
+        text = answer_text(),
+        color = (state.error and state.error ~= "") and "error" or "on_surface",
+        maxLines = state.permission and 8 or 6,
+      }),
+    }),
+  }
+
+  local permission = permission_buttons()
+  if permission ~= nil then
+    table.insert(body, permission)
+  elseif state.truncated then
+    table.insert(body, ui.row({ gap = 8, align = "center" }, {
+      ui.label({ text = "Respuesta recortada", fontSize = 12, color = "on_surface_variant", flexGrow = 1 }),
+      ui.button({ text = "Ver más", onClick = "onExplain" }),
+    }))
+  end
+
+  table.insert(body, ui.row({ gap = 8, align = "center" }, {
+    ui.input({
+      key = "query-" .. tostring(open_count),
+      value = draft,
+      placeholder = state.permission and "Responde el permiso arriba" or "Pregunta rápida…",
+      focus = true,
+      submitOnEnter = true,
+      onChange = "onQueryChange",
+      onSubmit = "onSubmit",
+      enabled = state.permission == nil,
+      flexGrow = 1,
+    }),
+    ui.button({ text = "Enviar", onClick = "onSend", enabled = state.permission == nil }),
+  }))
+
+  panel.render(ui.column({ flexGrow = 1, gap = 10 }, body))
+end
+
+function update()
+  noctalia.setUpdateInterval(100)
+  if dirty then
+    render()
+  end
+end
+
+local function sync(next_state)
+  if type(next_state) == "table" then
+    state = next_state
+  end
+end
+
+noctalia.state.watch("oa", function(next_state)
+  sync(next_state)
+  dirty = true
+end)
+
+function onOpen(_context)
+  open_count = open_count + 1
+  local_error = ""
+  sync(noctalia.state.get("oa"))
+  dirty = true
+  render()
+end
+
+function onClose()
+  panel.close()
+end
+
+function onQueryChange(value)
+  draft = value or ""
+end
+
+function onSend()
+  onSubmit(draft)
+end
+
+function onSubmit(value)
+  local text = trim(value)
+  if text == "" then
+    return
+  end
+  draft = ""
+  local_error = ""
+  state.busy = true
+  state.answer = ""
+  state.streaming = ""
+  state.error = ""
+  dirty = true
+  api.post("/ask", { text = text }, function(res)
+    if not res or not res.ok then
+      local_error = api.error_text(res) or "No se pudo enviar la consulta."
+      dirty = true
+      render()
+    end
+  end)
+  render()
+end
+
+function onExplain()
+  local_error = ""
+  state.busy = true
+  state.answer = ""
+  state.streaming = ""
+  dirty = true
+  api.post("/explain", {}, function(res)
+    if not res or not res.ok then
+      local_error = api.error_text(res) or "No se pudo pedir la explicación."
+      dirty = true
+      render()
+    end
+  end)
+end
+
+local function reply(decision)
+  if not state.permission or not state.permission.id then
+    return
+  end
+  local request_id = state.permission.id
+  api.post("/permission", { id = request_id, decision = decision }, function(res)
+    if not res or not res.ok then
+      local_error = api.error_text(res) or "No se pudo responder el permiso."
+      dirty = true
+      render()
+    end
+  end)
+end
+
+function onAllowOnce()
+  reply("once")
+end
+
+function onAllowAlways()
+  reply("always")
+end
+
+function onReject()
+  reply("reject")
+end
+
+function onIpc(event, payload)
+  if event == "ask" and type(payload) == "string" then
+    onSubmit(payload)
+  elseif event == "close" then
+    panel.close()
+  end
+end
+
+sync(noctalia.state.get("oa"))

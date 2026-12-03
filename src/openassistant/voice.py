@@ -1,0 +1,337 @@
+from __future__ import annotations
+
+import asyncio
+import audioop
+import logging
+import os
+import re
+import shutil
+import sys
+import tempfile
+import unicodedata
+from collections import deque
+from pathlib import Path
+from typing import Awaitable, Callable
+
+from .config import Config
+
+LOG = logging.getLogger("openassistant.voice")
+
+FRAME_MS = 30
+FRAME_BYTES = 960  # 30 ms of 16 kHz mono s16le
+MAX_UTTERANCE_FRAMES = 400  # 12 s
+HALLUCINATIONS = {
+    "gracias",
+    "gracias por ver",
+    "suscríbete",
+    "subscribe",
+    "subtítulos realizados por la comunidad de amara.org",
+    "¡gracias por ver el video!",
+}
+
+
+def _strip_accents(value: str) -> str:
+    return "".join(ch for ch in unicodedata.normalize("NFD", value) if unicodedata.category(ch) != "Mn")
+
+
+def clean_for_speech(text: str) -> str:
+    text = re.sub(r"```.*?```", " ", text, flags=re.S)
+    text = re.sub(r"`([^`]*)`", r"\1", text)
+    text = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", text)
+    text = re.sub(r"https?://\S+", "", text)
+    text = re.sub(r"[*_#>|]", " ", text)
+    text = re.sub(r"\s+", " ", text).strip()
+    return text[:700]
+
+
+class VoiceEngine:
+    def __init__(
+        self,
+        cfg: Config,
+        on_transcript: Callable[[str], Awaitable[None]],
+        on_tts: Callable[[bool], Awaitable[None]] | None = None,
+    ) -> None:
+        self.cfg = cfg
+        self.on_transcript = on_transcript
+        self.on_tts = on_tts
+        self.available = False
+        self.reason = ""
+        self._stt = None
+        self._capture: asyncio.subprocess.Process | None = None
+        self._reader: asyncio.Task[None] | None = None
+        self._mic_enabled = False
+        self._speaking = False
+        self._speak_lock = asyncio.Lock()
+        self._pre_roll: deque[bytes] = deque(maxlen=10)
+        self._utterance = bytearray()
+        self._silence = 0
+        self._speech = 0
+        self._frames = 0
+        self._silence_frames = max(1, cfg.voice.vad_silence_ms // FRAME_MS)
+        self._model_dir = Path.home() / ".local" / "share" / "openassistant" / "models"
+        self._piper_model = self._model_dir / "piper" / f"{cfg.voice.tts_voice}.onnx"
+        self._piper_bin = Path(sys.executable).with_name("piper")
+        self._play_bin = shutil.which("pw-play") or shutil.which("paplay") or shutil.which("aplay")
+
+    async def start(self) -> None:
+        if not self.cfg.voice.enabled:
+            self.reason = "voz desactivada en config"
+            return
+        if not self._piper_model.exists():
+            self.reason = f"falta el modelo Piper: {self._piper_model}"
+            LOG.warning(self.reason)
+        if not self._piper_bin.exists():
+            self.reason = f"falta el binario piper: {self._piper_bin}"
+            LOG.warning(self.reason)
+        if self._play_bin is None:
+            self.reason = "falta pw-play/paplay/aplay"
+            LOG.warning(self.reason)
+        try:
+            from faster_whisper import WhisperModel
+
+            LOG.info("Cargando Whisper %s (int8, cpu)", self.cfg.voice.stt_model)
+            self._stt = await asyncio.to_thread(
+                WhisperModel,
+                self.cfg.voice.stt_model,
+                device="cpu",
+                compute_type="int8",
+            )
+        except Exception as exc:
+            self.reason = f"no se pudo cargar Whisper: {exc}"
+            LOG.exception("Whisper no disponible")
+            self._stt = None
+        self.available = self._stt is not None and self._piper_model.exists() and self._piper_bin.exists() and self._play_bin is not None
+        if self.available:
+            self.reason = ""
+            LOG.info("Voz disponible: Whisper + Piper")
+        else:
+            LOG.warning("Voz no disponible: %s", self.reason)
+
+    async def set_mic(self, enabled: bool) -> bool:
+        self._mic_enabled = enabled and self.available
+        if self._mic_enabled:
+            await self._start_capture()
+        else:
+            await self._stop_capture()
+        return self._mic_enabled
+
+    async def _source_args(self) -> list[str]:
+        args = [
+            "parec",
+            "--format=s16le",
+            "--rate=16000",
+            "--channels=1",
+            "--latency-msec=30",
+        ]
+        node = self.cfg.voice.mic_node
+        if node:
+            try:
+                result = await asyncio.create_subprocess_exec(
+                    "pactl",
+                    "list",
+                    "short",
+                    "sources",
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.DEVNULL,
+                )
+                out, _ = await result.communicate()
+                exists = node.encode() in (out or b"")
+            except Exception:
+                exists = False
+            if exists:
+                args += ["--device=" + node]
+            elif self.cfg.voice.fallback_to_default:
+                LOG.warning("No está el micro %s; usando el source por defecto", node)
+            else:
+                raise RuntimeError(f"no está el micro {node}")
+        return args
+
+    async def _start_capture(self) -> None:
+        if self._capture is not None:
+            return
+        try:
+            args = await self._source_args()
+            self._capture = await asyncio.create_subprocess_exec(
+                *args,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+        except Exception as exc:
+            LOG.error("No se pudo abrir el micrófono: %s", exc)
+            self._capture = None
+            return
+        self._reset_vad()
+        self._reader = asyncio.create_task(self._read_audio(), name="openassistant-mic")
+        LOG.info("Micrófono activo: %s", self.cfg.voice.mic_node)
+
+    async def _stop_capture(self) -> None:
+        capture, self._capture = self._capture, None
+        reader, self._reader = self._reader, None
+        if reader is not None:
+            reader.cancel()
+            try:
+                await reader
+            except (asyncio.CancelledError, Exception):
+                pass
+        if capture is not None:
+            try:
+                capture.terminate()
+                await asyncio.wait_for(capture.wait(), timeout=2)
+            except Exception:
+                try:
+                    capture.kill()
+                except Exception:
+                    pass
+        self._reset_vad()
+        LOG.info("Micrófono desactivado")
+
+    def _reset_vad(self) -> None:
+        self._pre_roll.clear()
+        self._utterance.clear()
+        self._silence = 0
+        self._speech = 0
+        self._frames = 0
+
+    def _process_frame(self, frame: bytes) -> bytes | None:
+        """VAD state machine. Returns a complete utterance, or None."""
+        if len(frame) != FRAME_BYTES:
+            return None
+        if self._speaking:
+            self._reset_vad()
+            return None
+        rms = audioop.rms(frame, 2)
+        is_speech = rms >= self.cfg.voice.vad_threshold
+        if not self._utterance:
+            self._pre_roll.append(frame)
+            if is_speech:
+                self._speech += 1
+                if self._speech >= 2:
+                    self._utterance.extend(b"".join(self._pre_roll))
+                    self._pre_roll.clear()
+                    self._silence = 0
+                    self._speech = 0
+            else:
+                self._speech = 0
+            return None
+        self._utterance.extend(frame)
+        self._frames += 1
+        if is_speech:
+            self._silence = 0
+        else:
+            self._silence += 1
+        if self._silence >= self._silence_frames or self._frames >= MAX_UTTERANCE_FRAMES:
+            pcm = bytes(self._utterance)
+            self._reset_vad()
+            if len(pcm) >= FRAME_BYTES * 15:  # at least ~0.5 s
+                return pcm
+        return None
+
+    async def _read_audio(self) -> None:
+        assert self._capture is not None and self._capture.stdout is not None
+        stdout = self._capture.stdout
+        try:
+            while True:
+                try:
+                    frame = await stdout.readexactly(FRAME_BYTES)
+                except asyncio.IncompleteReadError:
+                    break
+                pcm = self._process_frame(frame)
+                if pcm is not None:
+                    await self._transcribe_and_emit(pcm)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            LOG.exception("Error leyendo el micrófono")
+        finally:
+            if self._capture is not None and self._capture.returncode is None:
+                try:
+                    self._capture.terminate()
+                except Exception:
+                    pass
+
+    def _transcribe_sync(self, pcm: bytes) -> str:
+        if self._stt is None:
+            return ""
+        import numpy as np
+
+        audio = np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768.0
+        segments, _info = self._stt.transcribe(
+            audio,
+            language=self.cfg.voice.stt_language,
+            beam_size=1,
+            vad_filter=True,
+            condition_on_previous_text=False,
+        )
+        text = " ".join(segment.text.strip() for segment in segments).strip()
+        return text
+
+    async def _transcribe_and_emit(self, pcm: bytes) -> None:
+        try:
+            text = await asyncio.to_thread(self._transcribe_sync, pcm)
+        except Exception:
+            LOG.exception("Error transcribiendo")
+            return
+        text = text.strip()
+        if not text:
+            return
+        if _strip_accents(text.lower()).strip(" .!?¡¿") in HALLUCINATIONS:
+            LOG.debug("Ignorando alucinación: %s", text)
+            return
+        LOG.info("Transcripción: %s", text)
+        try:
+            await self.on_transcript(text)
+        except Exception:
+            LOG.exception("Error procesando la transcripción")
+
+    async def speak(self, text: str) -> None:
+        text = clean_for_speech(text)
+        if not text or not self.available:
+            return
+        async with self._speak_lock:
+            self._speaking = True
+            self._reset_vad()
+            if self.on_tts is not None:
+                await self.on_tts(True)
+            wav_path: Path | None = None
+            try:
+                wav_path = Path(tempfile.gettempdir()) / f"openassistant-tts-{os.getpid()}.wav"
+                proc = await asyncio.create_subprocess_exec(
+                    str(self._piper_bin),
+                    "-m",
+                    str(self._piper_model),
+                    "-f",
+                    str(wav_path),
+                    stdin=asyncio.subprocess.PIPE,
+                    stdout=asyncio.subprocess.DEVNULL,
+                    stderr=asyncio.subprocess.PIPE,
+                )
+                _, stderr = await proc.communicate(text.encode("utf-8"))
+                if proc.returncode != 0:
+                    LOG.warning("Piper falló: %s", (stderr or b"").decode(errors="replace")[:300])
+                    return
+                assert self._play_bin is not None
+                play_args = [self._play_bin]
+                if Path(self._play_bin).name == "pw-play":
+                    play_args.append("--volume=0.9")
+                play_args.append(str(wav_path))
+                play = await asyncio.create_subprocess_exec(
+                    *play_args,
+                    stdout=asyncio.subprocess.DEVNULL,
+                    stderr=asyncio.subprocess.PIPE,
+                )
+                _, play_err = await play.communicate()
+                if play.returncode != 0:
+                    LOG.warning("Reproducción falló: %s", (play_err or b"").decode(errors="replace")[:300])
+            except Exception:
+                LOG.exception("Error hablando")
+            finally:
+                self._speaking = False
+                if wav_path is not None:
+                    wav_path.unlink(missing_ok=True)
+                self._reset_vad()
+                if self.on_tts is not None:
+                    await self.on_tts(False)
+
+    async def close(self) -> None:
+        await self._stop_capture()
+        self.available = False

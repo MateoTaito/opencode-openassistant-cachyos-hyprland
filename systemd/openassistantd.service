@@ -1,0 +1,18 @@
+[Unit]
+Description=OpenAssistant daemon (OpenCode + vision + local voice)
+PartOf=graphical-session.target
+After=graphical-session.target pipewire.service wireplumber.service
+Wants=pipewire.service wireplumber.service
+
+[Service]
+Type=simple
+ExecStart=%h/.local/share/openassistant/venv/bin/openassistantd
+Environment=PATH=%h/.local/bin:%h/.opencode/bin:/usr/local/bin:/usr/bin:/bin
+Environment=OPENASSISTANT_LOG_LEVEL=INFO
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=false
+
+[Install]
+WantedBy=graphical-session.target
