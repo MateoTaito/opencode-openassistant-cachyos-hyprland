@@ -117,6 +117,7 @@ fi
 
 backup "$AGENT_FILE"
 cp "$REPO_DIR/agent/openassistant.md" "$AGENT_FILE"
+"$BIN_DIR/openassistant" render-agent
 if have opencode; then
   opencode reload >/dev/null 2>&1 || true
 fi

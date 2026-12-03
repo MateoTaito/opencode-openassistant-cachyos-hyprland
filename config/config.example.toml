@@ -9,7 +9,8 @@ max_lines = 2
 max_chars = 240
 language = "es"
 session_title = "OpenAssistant"
-response_timeout_s = 180
+steps = 24
+response_timeout_s = 300
 queue_size = 4
 
 [server]

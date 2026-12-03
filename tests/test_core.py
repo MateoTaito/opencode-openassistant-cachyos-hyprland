@@ -1,6 +1,7 @@
 import struct
 import unittest
 
+from openassistant.cli import update_agent_frontmatter
 from openassistant.config import load_config
 from openassistant.daemon import describe_permission, shorten
 from openassistant.voice import FRAME_BYTES, VoiceEngine, clean_for_speech
@@ -78,6 +79,16 @@ class PermissionDescriptionTests(unittest.TestCase):
 
     def test_websearch(self):
         self.assertEqual(describe_permission({"action": "websearch", "resources": ["algo"]}), "buscar en internet")
+
+
+class AgentFrontmatterTests(unittest.TestCase):
+    def test_model_and_steps_are_replaced(self):
+        text = "---\nmode: primary\nmodel: old/model#none\nsteps: 8\n---\n\nHola\n"
+        updated = update_agent_frontmatter(text, "opencode-go/deepseek-v4.1-flash#low", 24)
+        self.assertIn("model: opencode-go/deepseek-v4.1-flash#low\n", updated)
+        self.assertIn("steps: 24\n", updated)
+        self.assertIn("\nHola\n", updated)
+        self.assertNotIn("steps: 8", updated)
 
 
 class ConfigTests(unittest.TestCase):

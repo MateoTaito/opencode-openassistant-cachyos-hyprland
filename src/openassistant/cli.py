@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -182,6 +183,49 @@ def cmd_setup_voice(args: argparse.Namespace) -> int:
     return 0
 
 
+def update_agent_frontmatter(text: str, model: str, steps: int) -> str:
+    lines = text.splitlines(keepends=True)
+    if not lines or lines[0].strip() != "---":
+        raise ValueError("el agente no empieza con frontmatter ---")
+    end_index = next((index for index in range(1, len(lines)) if lines[index].strip() == "---"), None)
+    if end_index is None:
+        raise ValueError("no encontré el cierre del frontmatter")
+    front = lines[1:end_index]
+    found_model = False
+    found_steps = False
+    updated: list[str] = []
+    for line in front:
+        if re.match(r"^model:", line):
+            updated.append(f"model: {model}\n")
+            found_model = True
+        elif re.match(r"^steps:", line):
+            updated.append(f"steps: {steps}\n")
+            found_steps = True
+        else:
+            updated.append(line)
+    if not found_model:
+        updated.append(f"model: {model}\n")
+    if not found_steps:
+        updated.append(f"steps: {steps}\n")
+    lines[1:end_index] = updated
+    return "".join(lines)
+
+
+def cmd_render_agent(_: argparse.Namespace) -> int:
+    cfg = load_config()
+    if not AGENT_PATH.exists():
+        print(f"No existe {AGENT_PATH}; ejecuta el instalador primero.", file=sys.stderr)
+        return 1
+    if cfg.assistant.steps < 1:
+        print("assistant.steps debe ser un entero positivo.", file=sys.stderr)
+        return 2
+    text = AGENT_PATH.read_text()
+    updated = update_agent_frontmatter(text, cfg.assistant.model, cfg.assistant.steps)
+    AGENT_PATH.write_text(updated)
+    print(f"Agente actualizado: model={cfg.assistant.model}, steps={cfg.assistant.steps}")
+    return 0
+
+
 def cmd_render_binds(_: argparse.Namespace) -> int:
     cfg = load_config()
     def key(value: str) -> str:
@@ -274,6 +318,21 @@ def cmd_doctor(_: argparse.Namespace) -> int:
         if "deepseek-v4.1-flash" not in agent:
             _check("Modelo del agente", False, "no menciona deepseek-v4.1-flash", warn=True)
             warn()
+        step_match = re.search(r"(?m)^steps:\s*(\d+)\s*$", agent)
+        try:
+            expected_steps = load_config().assistant.steps
+        except Exception:
+            expected_steps = None
+        if step_match and expected_steps is not None and int(step_match.group(1)) != expected_steps:
+            _check(
+                "Pasos del agente",
+                False,
+                f"agente={step_match.group(1)}, config={expected_steps} (ejecuta `openassistant render-agent`)",
+                warn=True,
+            )
+            warn()
+        else:
+            _check("Pasos del agente", True, step_match.group(1) if step_match else "sin definir")
     else:
         _check("Agente OpenCode", False, str(AGENT_PATH))
         fail()
@@ -371,7 +430,7 @@ def cmd_doctor(_: argparse.Namespace) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="openassistant", description="OpenAssistant para CachyOS + Hyprland")
-    parser.add_argument("--version", action="version", version="openassistant 0.1.5")
+    parser.add_argument("--version", action="version", version="openassistant 0.1.6")
     sub = parser.add_subparsers(dest="command", required=True)
 
     p = sub.add_parser("status", help="Muestra el estado del daemon")
@@ -406,6 +465,9 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("setup-voice", help="Descarga y prueba los modelos de voz")
     p.add_argument("--voice", default=None, help="Nombre de voz Piper (ej. es_ES-davefx-medium)")
     p.set_defaults(func=cmd_setup_voice)
+
+    p = sub.add_parser("render-agent", help="Aplica modelo y steps de la config al agente")
+    p.set_defaults(func=cmd_render_agent)
 
     p = sub.add_parser("render-binds", help="Genera los binds de Hyprland desde la config")
     p.set_defaults(func=cmd_render_binds)

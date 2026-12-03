@@ -89,6 +89,20 @@ openassistant speak "Prueba de voz"
 - La palabra clave “oye opee” se retiró por baja precisión; no hace falta decir
   nada especial, pero tampoco hay filtro contra conversaciones de fondo.
 
+## “He alcanzado el máximo de pasos del agente”
+
+El agente tiene un límite de `steps` (por defecto 24). Cada ronda de razonamiento
+y herramienta cuenta como paso. Si necesitas tareas más largas:
+
+```bash
+# edita assistant.steps en ~/.config/openassistant/config.toml
+openassistant render-agent
+opencode reload
+```
+
+No lo subas sin control: más pasos implican más latencia, coste y riesgo de
+bucles. El daemon tiene además `response_timeout_s = 300`.
+
 ## Alt+V no cambia nada
 
 `Alt+V` solo desactiva las **respuestas habladas**. El micrófono sigue activo y

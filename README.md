@@ -119,7 +119,8 @@ agent = "openassistant"
 workdir = "~"
 max_lines = 2
 max_chars = 240
-response_timeout_s = 180
+steps = 24
+response_timeout_s = 300
 
 [screen]
 enabled = true
@@ -149,6 +150,7 @@ Para cambiar de modelo o de atajos: edita el archivo, reinicia el servicio y
 regenera los binds.
 
 ```bash
+openassistant render-agent        # aplica modelo y steps al agente
 systemctl --user restart openassistantd.service
 openassistant render-binds
 hyprctl reload

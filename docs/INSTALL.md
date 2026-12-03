@@ -48,6 +48,7 @@ done
 mkdir -p ~/.config/openassistant ~/.config/opencode/agents
 cp config/config.example.toml ~/.config/openassistant/config.toml
 cp agent/openassistant.md ~/.config/opencode/agents/openassistant.md
+openassistant render-agent
 opencode reload
 ```
 

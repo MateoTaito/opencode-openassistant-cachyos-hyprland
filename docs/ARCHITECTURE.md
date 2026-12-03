@@ -40,8 +40,8 @@ bucle de eco. Al terminar, vuelve a escuchar.
 ## Sesión de OpenCode
 
 - Se crea una sola sesión con título `OpenAssistant`, `agent: openassistant`,
-  `directory: /home/mts` y `model: {providerID: opencode-go,
-  id: deepseek-v4.1-flash, variant: low}`.
+  `directory: /home/mts`, `model: {providerID: opencode-go,
+  id: deepseek-v4.1-flash, variant: low}` y `steps: 24`.
 - El ID se guarda en `~/.local/state/openassistant/session.json`.
 - La sesión se archiva al crearla (`archived: true`) para que no aparezca en la
   lista normal de OpenCode; la API y los prompts siguen funcionando.

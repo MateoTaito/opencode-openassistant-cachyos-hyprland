@@ -42,7 +42,8 @@ class AssistantConfig:
     max_chars: int = 240
     language: str = "es"
     session_title: str = "OpenAssistant"
-    response_timeout_s: int = 180
+    steps: int = 24
+    response_timeout_s: int = 300
     queue_size: int = 4
 
 
@@ -130,7 +131,8 @@ DEFAULTS: dict[str, Any] = {
         "max_chars": 240,
         "language": "es",
         "session_title": "OpenAssistant",
-        "response_timeout_s": 180,
+        "steps": 24,
+        "response_timeout_s": 300,
         "queue_size": 4,
     },
     "server": {"host": "127.0.0.1", "port": 8765},
@@ -214,7 +216,8 @@ max_lines = 2
 max_chars = 240
 language = "es"
 session_title = "OpenAssistant"
-response_timeout_s = 180
+steps = 24
+response_timeout_s = 300
 queue_size = 4
 
 [server]
