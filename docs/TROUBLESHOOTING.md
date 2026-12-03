@@ -118,6 +118,25 @@ opencode reload
 No lo subas sin control: más pasos implican más latencia, coste y riesgo de
 bucles. El daemon tiene además `response_timeout_s = 300`.
 
+## El spinner no desaparece
+
+El spinner se apaga cuando `busy`, `tts_active` y la cola vuelven a cero. Si se
+queda fijo, revisa `openassistant status` y prueba `Alt+N` o:
+
+```bash
+openassistant interrupt
+openassistant reset
+```
+
+## Alt+N no interrumpe
+
+Comprueba que el atajo esté cargado:
+
+```bash
+openassistant render-binds
+hyprctl reload
+```
+
 ## Alt+V no cambia nada
 
 `Alt+V` solo desactiva las **respuestas habladas**. El micrófono sigue activo y

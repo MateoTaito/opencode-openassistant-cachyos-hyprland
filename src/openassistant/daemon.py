@@ -108,6 +108,9 @@ class Assistant:
         self._pending_permission: dict[str, Any] | None = None
         self._last_reject = False
         self._stopping = False
+        self._mic_paused_by_work = False
+        self._mic_active_for_permission = False
+        self._prompt_tasks: set[asyncio.Task[None]] = set()
         self.voice: VoiceEngine | None = None
 
     async def start(self) -> None:
@@ -138,6 +141,8 @@ class Assistant:
                 await asyncio.wait_for(self.voice.close(), timeout=4)
             except (asyncio.TimeoutError, Exception):
                 LOG.warning("No se pudo cerrar la voz a tiempo")
+        for task in list(self._prompt_tasks):
+            task.cancel()
         for task in (self._worker, self._events):
             if task is not None:
                 task.cancel()
@@ -155,8 +160,50 @@ class Assistant:
         LOG.info("OpenAssistant detenido")
 
     def _publish_state(self) -> None:
+        self.state.working = bool(
+            self.state.busy or self.state.tts_active or self.state.queue_length > 0
+        )
         self.state.touch()
         asyncio.create_task(self.bus.publish("state", self.state.snapshot()))
+
+    async def _pause_mic_for_work(self) -> None:
+        if self._mic_paused_by_work:
+            return
+        if self.voice is None or not self.voice.available or not self.state.mic_enabled:
+            return
+        self._mic_paused_by_work = True
+        await self.voice.set_mic(False)
+        self.state.mic_enabled = False
+        self._publish_state()
+
+    async def _resume_mic_if_idle(self) -> None:
+        if self._stopping or not self._mic_paused_by_work or self.state.working:
+            return
+        self._mic_paused_by_work = False
+        if self.voice is not None and self.voice.available:
+            enabled = await self.voice.set_mic(True)
+            self.state.mic_enabled = enabled
+        self._publish_state()
+
+    async def _enable_mic_for_permission(self) -> None:
+        if not self._mic_paused_by_work or self._mic_active_for_permission:
+            return
+        if self.voice is None or not self.voice.available:
+            return
+        enabled = await self.voice.set_mic(True)
+        self._mic_active_for_permission = enabled
+        if enabled:
+            self.state.mic_enabled = True
+        self._publish_state()
+
+    async def _disable_mic_for_permission(self) -> None:
+        if not self._mic_active_for_permission:
+            return
+        self._mic_active_for_permission = False
+        if self.voice is not None and self.voice.available:
+            await self.voice.set_mic(False)
+        self.state.mic_enabled = False
+        self._publish_state()
 
     async def ask(self, text: str, allow_long: bool = False) -> None:
         text = text.strip()
@@ -167,6 +214,7 @@ class Assistant:
         except asyncio.QueueFull as exc:
             raise RuntimeError("La cola está llena; espera a que termine la consulta actual") from exc
         self.state.queue_length = self.queue.qsize()
+        await self._pause_mic_for_work()
         self._publish_state()
 
     async def _run_worker(self) -> None:
@@ -226,16 +274,24 @@ class Assistant:
                 self.state.busy = False
                 self.state.streaming = ""
                 self._publish_state()
+                await self._resume_mic_if_idle()
                 self.queue.task_done()
 
     async def _fail(self, message: str, speak: bool = False) -> None:
         self.state.error = message
         self.state.busy = False
         self.state.streaming = ""
+        speak_enabled = bool(
+            speak
+            and self.state.voice_reply_enabled
+            and self.voice is not None
+            and self.voice.available
+        )
+        self.state.tts_active = speak_enabled
         await self.bus.publish("error", {"message": message})
         self._publish_state()
         self._turn_done.set()
-        if speak and self.state.voice_reply_enabled and self.voice is not None and self.voice.available:
+        if speak_enabled:
             asyncio.create_task(self.voice.speak(message))
 
     async def _finish_turn(self, text: str) -> None:
@@ -252,18 +308,20 @@ class Assistant:
         self.state.busy = False
         self.state.permission = None
         self._pending_permission = None
+        speak = bool(
+            short
+            and self.state.voice_reply_enabled
+            and self.voice is not None
+            and self.voice.available
+        )
+        self.state.tts_active = speak
         self._publish_state()
         await self.bus.publish(
             "answer_done",
             {"text": short, "full": full, "truncated": truncated},
         )
         self._turn_done.set()
-        if (
-            short
-            and self.state.voice_reply_enabled
-            and self.voice is not None
-            and self.voice.available
-        ):
+        if speak:
             asyncio.create_task(self.voice.speak(short))
 
     async def _run_events(self) -> None:
@@ -324,6 +382,7 @@ class Assistant:
             self._pending_permission = data
             self.state.permission = data
             self.state.busy = True
+            await self._enable_mic_for_permission()
             await self.bus.publish("permission", data)
             self._publish_state()
             if self.state.voice_reply_enabled and self.voice is not None and self.voice.available:
@@ -333,6 +392,7 @@ class Assistant:
         elif etype == "permission.replied":
             self._pending_permission = None
             self.state.permission = None
+            await self._disable_mic_for_permission()
             await self.bus.publish("permission_cleared", {"id": data.get("id")})
             self._publish_state()
 
@@ -353,9 +413,19 @@ class Assistant:
         return self.state.screen_enabled
 
     async def toggle_mic(self) -> bool:
+        if self.state.working and self._mic_paused_by_work and not self.state.mic_enabled:
+            LOG.info("Micrófono pausado automáticamente mientras el asistente trabaja")
+            return False
         if self.voice is not None and self.voice.available:
-            enabled = await self.voice.set_mic(not self.state.mic_enabled)
-            self.state.mic_enabled = enabled
+            if self.state.mic_enabled:
+                await self.voice.set_mic(False)
+                self.state.mic_enabled = False
+                self._mic_active_for_permission = False
+                if self.state.working:
+                    self._mic_paused_by_work = False
+            else:
+                enabled = await self.voice.set_mic(True)
+                self.state.mic_enabled = enabled
         else:
             self.state.mic_enabled = not self.state.mic_enabled
             if self.state.mic_enabled:
@@ -372,10 +442,17 @@ class Assistant:
 
     async def reset_session(self) -> str:
         LOG.info("Reiniciando la sesión de OpenCode")
+        if self.voice is not None:
+            await self.voice.stop_speaking()
         try:
             await self.client.interrupt()
         except Exception:
             pass
+        prompt_tasks = list(self._prompt_tasks)
+        for task in prompt_tasks:
+            task.cancel()
+        if prompt_tasks:
+            await asyncio.gather(*prompt_tasks, return_exceptions=True)
         tasks = [task for task in (self._worker, self._events) if task is not None]
         for task in tasks:
             task.cancel()
@@ -400,6 +477,7 @@ class Assistant:
         self._pending_permission = None
         self._last_reject = False
         self._streaming_message = ""
+        self._mic_active_for_permission = False
         self._turn_done = asyncio.Event()
         self.state.busy = False
         self.state.answer = ""
@@ -422,12 +500,15 @@ class Assistant:
         self._worker = asyncio.create_task(self._run_worker(), name="openassistant-worker")
         self._events = asyncio.create_task(self._run_events(), name="openassistant-events")
         self._publish_state()
+        await self._resume_mic_if_idle()
         return self.client.session_id
 
     async def _on_tts(self, active: bool) -> None:
         self.state.tts_active = active
         await self.bus.publish("tts", {"active": active})
         self._publish_state()
+        if not active:
+            await self._resume_mic_if_idle()
 
     async def _on_transcript(self, text: str) -> None:
         text = text.strip()
@@ -458,16 +539,54 @@ class Assistant:
             return
 
         try:
+            # No awaits aquí: si pausamos el micrófono desde este mismo callback
+            # estaríamos cancelando la tarea que está leyendo el micrófono.
+            task = asyncio.create_task(self._submit_voice_prompt(text))
+            self._prompt_tasks.add(task)
+            task.add_done_callback(self._prompt_tasks.discard)
+        except Exception as exc:
+            LOG.error("No se pudo enviar la transcripción: %s", exc)
+
+    async def _submit_voice_prompt(self, text: str) -> None:
+        try:
             await self.ask(text)
         except Exception as exc:
             LOG.error("No se pudo enviar la transcripción: %s", exc)
 
     async def interrupt(self) -> None:
+        LOG.info("Interrupción solicitada")
+        if self.voice is not None:
+            await self.voice.stop_speaking()
+        if self._pending_permission is not None:
+            try:
+                await self.reply_permission(str(self._pending_permission.get("id")), "reject")
+            except Exception as exc:
+                LOG.warning("No se pudo rechazar el permiso pendiente: %s", exc)
+            await self._disable_mic_for_permission()
         if self.state.busy:
             try:
                 await self.client.interrupt()
             except Exception:
                 LOG.exception("No se pudo interrumpir")
+        while True:
+            try:
+                self.queue.get_nowait()
+            except asyncio.QueueEmpty:
+                break
+            else:
+                self.queue.task_done()
+        self.state.queue_length = 0
+        self._publish_state()
+        deadline = time.time() + 3.0
+        while time.time() < deadline and (self.state.busy or self.state.working):
+            await asyncio.sleep(0.1)
+        if self.state.busy or self.state.working:
+            LOG.warning("OpenCode no confirmó la interrupción; reiniciando la sesión")
+            await self.reset_session()
+            self.state.error = "Prompt interrumpido; contexto reiniciado."
+            self._publish_state()
+        else:
+            await self._resume_mic_if_idle()
 
 
 def make_app(assistant: Assistant, token: str) -> web.Application:

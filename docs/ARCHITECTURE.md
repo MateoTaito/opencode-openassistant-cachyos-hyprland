@@ -8,7 +8,7 @@
 | `openassistant` | `~/.local/bin` | CLI para atajos, consultas y diagnóstico |
 | Plugin Noctalia | `~/.local/share/noctalia/plugins/openassistant` | Dos puntos de estado y panel `Alt+Z` |
 | Agente OpenCode | `~/.config/opencode/agents/openassistant.md` | Prompt, modelo y permisos |
-| Binds Hyprland | `~/.config/hypr/config/openassistant.lua` | `Alt+X`, `Alt+Z`, `Alt+C`, `Alt+V`, `Alt+B` |
+| Binds Hyprland | `~/.config/hypr/config/openassistant.lua` | `Alt+X`, `Alt+Z`, `Alt+C`, `Alt+V`, `Alt+B`, `Alt+N` |
 | Servicio | `~/.config/systemd/user/openassistantd.service` | Arranque al iniciar sesión y `opencode service start` previo |
 
 ## Flujo de texto
@@ -29,6 +29,11 @@ parec (Arctis) → VAD 30 ms → faster-whisper (es, int8)
               → POST /ask → OpenCode
               → Piper → pw-play (si Alt+V está en voz)
 ```
+
+Mientras hay un prompt en curso, el micrófono se pausa y el plugin muestra un
+spinner junto a los puntos; se reactiva cuando termina la ejecución y el TTS.
+`Alt+N` interrumpe, detiene el TTS y limpia la cola. Si OpenCode no confirma la
+interrupción en 3 s, el daemon reinicia la sesión como último recurso.
 
 La transcripción se envía directamente al modelo mientras el micrófono esté
 activo. La palabra clave “oye opee” se probó y se retiró por baja precisión;

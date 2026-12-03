@@ -62,6 +62,9 @@ class VoiceEngine:
         self._mic_enabled = False
         self._speaking = False
         self._speak_lock = asyncio.Lock()
+        self._speak_epoch = 0
+        self._piper_proc: asyncio.subprocess.Process | None = None
+        self._play_proc: asyncio.subprocess.Process | None = None
         self._pre_roll: deque[bytes] = deque(maxlen=10)
         self._utterance = bytearray()
         self._silence = 0
@@ -286,8 +289,13 @@ class VoiceEngine:
     async def speak(self, text: str) -> None:
         text = clean_for_speech(text)
         if not text or not self.available:
+            if self.on_tts is not None:
+                await self.on_tts(False)
             return
+        epoch = self._speak_epoch
         async with self._speak_lock:
+            if epoch != self._speak_epoch:
+                return
             self._speaking = True
             self._reset_vad()
             if self.on_tts is not None:
@@ -305,7 +313,11 @@ class VoiceEngine:
                     stdout=asyncio.subprocess.DEVNULL,
                     stderr=asyncio.subprocess.PIPE,
                 )
+                self._piper_proc = proc
                 _, stderr = await proc.communicate(text.encode("utf-8"))
+                self._piper_proc = None
+                if not self._speaking:
+                    return
                 if proc.returncode != 0:
                     LOG.warning("Piper falló: %s", (stderr or b"").decode(errors="replace")[:300])
                     return
@@ -319,7 +331,11 @@ class VoiceEngine:
                     stdout=asyncio.subprocess.DEVNULL,
                     stderr=asyncio.subprocess.PIPE,
                 )
+                self._play_proc = play
                 _, play_err = await play.communicate()
+                self._play_proc = None
+                if not self._speaking:
+                    return
                 if play.returncode != 0:
                     LOG.warning("Reproducción falló: %s", (play_err or b"").decode(errors="replace")[:300])
             except Exception:
@@ -332,6 +348,27 @@ class VoiceEngine:
                 if self.on_tts is not None:
                     await self.on_tts(False)
 
+    async def stop_speaking(self) -> None:
+        self._speak_epoch += 1
+        self._speaking = False
+        for attr in ("_piper_proc", "_play_proc"):
+            proc = getattr(self, attr)
+            setattr(self, attr, None)
+            if proc is None or proc.returncode is not None:
+                continue
+            try:
+                proc.terminate()
+                await asyncio.wait_for(proc.wait(), timeout=1)
+            except Exception:
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
+        self._reset_vad()
+        if self.on_tts is not None:
+            await self.on_tts(False)
+
     async def close(self) -> None:
+        await self.stop_speaking()
         await self._stop_capture()
         self.available = False

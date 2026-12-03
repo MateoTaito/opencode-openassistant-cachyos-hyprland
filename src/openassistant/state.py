@@ -15,6 +15,7 @@ class State:
     voice_online: bool = False
     voice_reply_enabled: bool = True
     busy: bool = False
+    working: bool = False
     tts_active: bool = False
     session_id: str = ""
     model: str = ""

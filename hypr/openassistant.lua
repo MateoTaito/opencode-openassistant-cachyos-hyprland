@@ -6,3 +6,4 @@ hl.bind("ALT + Z", hl.dsp.exec_cmd("noctalia msg panel-toggle mateotaito/openass
 hl.bind("ALT + C", hl.dsp.exec_cmd("openassistant toggle-mic"))
 hl.bind("ALT + V", hl.dsp.exec_cmd("openassistant toggle-voice"))
 hl.bind("ALT + B", hl.dsp.exec_cmd("openassistant reset"))
+hl.bind("ALT + N", hl.dsp.exec_cmd("openassistant interrupt"))

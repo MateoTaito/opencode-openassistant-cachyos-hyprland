@@ -28,6 +28,9 @@ Probado en:
 - **Alt+V** desactiva las respuestas habladas; sigues pudiendo hablar y el
   asistente responde solo en el panel.
 - **Alt+B** reinicia el agente y borra el contexto de la conversación.
+- **Alt+N** interrumpe el prompt actual, detiene la voz y reactiva el micrófono.
+- Mientras trabaja aparece un **spinner** junto a los puntos y el micrófono se
+  pausa automáticamente para no capturar duplicados. Se reactiva al terminar.
 - Con el micrófono activo, la voz se transcribe y se envía como prompt; la
   respuesta se muestra y se lee en voz alta (o solo en texto con `Alt+V`).
 - Adjunta una captura actual de la pantalla a cada consulta cuando el punto rojo
@@ -49,6 +52,7 @@ Probado en:
 | `Alt+C` | Micrófono on/off (punto azul) |
 | `Alt+V` | Respuestas habladas on/off; sigue escuchando y responde solo en texto |
 | `Alt+B` | Reinicia el agente y borra el contexto de la conversación |
+| `Alt+N` | Interrumpe el prompt actual y detiene la voz |
 
 El panel también incluye botones de volumen (voz/texto) y refresh (reiniciar
 contexto) equivalentes a `Alt+V` y `Alt+B`.
@@ -145,6 +149,7 @@ panel = "ALT+Z"
 mic = "ALT+C"
 voice = "ALT+V"
 reset = "ALT+B"
+interrupt = "ALT+N"
 ```
 
 Para cambiar de modelo o de atajos: edita el archivo, reinicia el servicio y
@@ -177,7 +182,8 @@ respuestas habladas están activas (`Alt+V`). Responde “sí” o “no”.
   terminar la consulta.
 - El audio no se guarda.
 - El micrófono empieza **activo** y toda frase detectada se transcribe y se envía
-  al modelo. `Alt+C` lo apaga y el punto azul desaparece.
+  al modelo. Mientras hay un prompt en curso se pausa automáticamente y se
+  reactiva al terminar. `Alt+C` lo apaga y el punto azul desaparece.
 - El punto rojo indica que la captura está habilitada; `Alt+X` la apaga.
 - Whisper y Piper corren localmente. Solo el texto (y la captura, si está
   activa) se envía a OpenCode.
@@ -188,7 +194,7 @@ respuestas habladas están activas (`Alt+V`). Responde “sí” o “no”.
 ## Arquitectura
 
 ```
-Alt+X / Alt+Z / Alt+C / Alt+V / Alt+B
+Alt+X / Alt+Z / Alt+C / Alt+V / Alt+B / Alt+N
         │
         ▼
 openassistant (CLI) ──HTTP/SSE──► openassistantd (Python, systemd --user)
@@ -199,7 +205,7 @@ openassistant (CLI) ──HTTP/SSE──► openassistantd (Python, systemd --us
                                       └─ piper → pw-play
         ▲
         │
-Plugin Noctalia (Luau): puntos rojo/azul + panel Alt+Z
+Plugin Noctalia (Luau): puntos rojo/azul, spinner + panel Alt+Z
 ```
 
 - `openassistantd` es la única fuente de verdad del estado.

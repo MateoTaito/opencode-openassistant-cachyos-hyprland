@@ -33,7 +33,8 @@ Whisper y Piper se ejecutan **localmente**; el audio no sale del equipo.
 | Contexto | `Alt+B` | Borra la sesión y crea una nueva sin historial. |
 
 El micrófono empieza activo: toda frase detectada se transcribe localmente y se
-envía al modelo. Si no quieres escucha permanente, pon `enabled = false` en
+envía al modelo. Mientras hay un prompt en curso se pausa automáticamente para
+evitar duplicados y se reactiva al terminar la respuesta y el TTS. Si no quieres escucha permanente, pon `enabled = false` en
 `[voice]` o pulsa `Alt+C` al iniciar.
 
 La palabra clave “oye opee” se probó y se retiró por baja precisión. Queda como

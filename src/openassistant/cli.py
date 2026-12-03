@@ -236,6 +236,7 @@ hl.bind("{key(cfg.hotkeys.panel)}", hl.dsp.exec_cmd("noctalia msg panel-toggle {
 hl.bind("{key(cfg.hotkeys.mic)}", hl.dsp.exec_cmd("openassistant toggle-mic"))
 hl.bind("{key(cfg.hotkeys.voice)}", hl.dsp.exec_cmd("openassistant toggle-voice"))
 hl.bind("{key(cfg.hotkeys.reset)}", hl.dsp.exec_cmd("openassistant reset"))
+hl.bind("{key(cfg.hotkeys.interrupt)}", hl.dsp.exec_cmd("openassistant interrupt"))
 """
     BINDS_PATH.parent.mkdir(parents=True, exist_ok=True)
     BINDS_PATH.write_text(content)
@@ -431,7 +432,7 @@ def cmd_doctor(_: argparse.Namespace) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="openassistant", description="OpenAssistant para CachyOS + Hyprland")
-    parser.add_argument("--version", action="version", version="openassistant 0.1.9")
+    parser.add_argument("--version", action="version", version="openassistant 0.1.10")
     sub = parser.add_subparsers(dest="command", required=True)
 
     p = sub.add_parser("status", help="Muestra el estado del daemon")

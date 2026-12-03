@@ -31,8 +31,11 @@ local function status_text()
   if state.permission then
     return "Permiso pendiente" .. voice_mode()
   end
-  if state.busy then
-    return "Pensando…" .. voice_mode()
+  if state.working then
+    if state.tts_active then
+      return "Hablando…" .. voice_mode()
+    end
+    return "Procesando…" .. voice_mode()
   end
   if state.error and state.error ~= "" then
     return "Error" .. voice_mode()

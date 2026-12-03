@@ -95,6 +95,7 @@ class HotkeysConfig:
     mic: str = "ALT+C"
     voice: str = "ALT+V"
     reset: str = "ALT+B"
+    interrupt: str = "ALT+N"
 
 
 @dataclass(slots=True)
@@ -167,6 +168,7 @@ DEFAULTS: dict[str, Any] = {
         "mic": "ALT+C",
         "voice": "ALT+V",
         "reset": "ALT+B",
+        "interrupt": "ALT+N",
     },
 }
 
@@ -257,4 +259,5 @@ panel = "ALT+Z"
 mic = "ALT+C"
 voice = "ALT+V"
 reset = "ALT+B"
+interrupt = "ALT+N"
 """
