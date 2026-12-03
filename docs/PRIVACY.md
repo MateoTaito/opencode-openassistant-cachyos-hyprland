@@ -8,7 +8,7 @@
 - La transcripción local de tu voz cuando el micrófono está activo.
 
 OpenCode usa el proveedor configurado (`opencode-go` por defecto). El modelo
-`hy4-flash` procesa las imágenes y el texto en el servicio remoto del proveedor.
+`deepseek-v4.1-flash` procesa las imágenes y el texto en el servicio remoto del proveedor.
 Whisper y Piper se ejecutan **localmente**; el audio no sale del equipo.
 
 ## Qué se guarda
@@ -29,15 +29,19 @@ Whisper y Piper se ejecutan **localmente**; el audio no sale del equipo.
 |---|---|---|
 | Rojo | `Alt+X` | Deja de adjuntar capturas. El modelo no ve la pantalla. |
 | Azul | `Alt+C` | Detiene `parec`; no se transcribe ni se envía voz. |
+| Voz | `Alt+V` | Desactiva el TTS; el micrófono sigue activo y responde en texto. |
+| Contexto | `Alt+B` | Borra la sesión y crea una nueva sin historial. |
 
-El micrófono empieza activo. Si no quieres escucha permanente, pon
-`enabled = false` en `[voice]` o pulsa `Alt+C` al iniciar.
+El micrófono empieza activo, pero solo procesa la voz después de **“oye opee”**
+(o durante los 12 s siguientes a una pregunta del asistente). Si no quieres
+escucha permanente, pon `enabled = false` en `[voice]` o pulsa `Alt+C` al
+iniciar.
 
 ## Recomendaciones
 
 - Usa el micrófono del Arctis, no un micrófono de ambiente, para reducir ruido y
   activaciones accidentales.
-- Si hay TV o conversaciones de fondo, apaga el micrófono o añade una palabra
-  clave en una futura versión.
+- Si hay TV o conversaciones de fondo, apaga el micrófono; la palabra clave
+  “oye opee” reduce activaciones accidentales.
 - Revisa las solicitudes de permiso antes de aprobar `shell` o `edit`.
 - No ejecutes el daemon como root.

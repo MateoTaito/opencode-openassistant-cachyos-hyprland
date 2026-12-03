@@ -14,20 +14,30 @@ local function trim(value)
   return (tostring(value or ""):gsub("^%s+", ""):gsub("%s+$", ""))
 end
 
+local function voice_mode()
+  if state.voice_reply_enabled == false then
+    return " · texto"
+  end
+  if state.voice_online then
+    return " · voz"
+  end
+  return ""
+end
+
 local function status_text()
   if state.online == false then
     return "Sin daemon"
   end
   if state.permission then
-    return "Permiso pendiente"
+    return "Permiso pendiente" .. voice_mode()
   end
   if state.busy then
-    return "Pensando…"
+    return "Pensando…" .. voice_mode()
   end
   if state.error and state.error ~= "" then
-    return "Error"
+    return "Error" .. voice_mode()
   end
-  return "Listo"
+  return "Listo" .. voice_mode()
 end
 
 local function answer_text()

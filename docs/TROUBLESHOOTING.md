@@ -81,18 +81,47 @@ openassistant speak "Prueba de voz"
   `~/.local/share/openassistant/models/piper/es_ES-davefx-medium.onnx`.
 - Si usas otro sink, cámbialo con `wpctl set-default <id>`.
 
+## La voz no se activa con “oye opee”
+
+- La frase debe ir al principio: “Oye opee, abre Firefox”.
+- La transcripción puede variar; se aceptan “oye ope”, “oye opee” y “oye opi”.
+- Si el asistente acaba de hacerte una pregunta, tienes 12 s para responder sin
+  repetir la palabra clave.
+- Si no funciona, revisa `last_transcript` con `openassistant status` y ajusta
+  `wake_word` o `vad_threshold`.
+
+## Alt+V no cambia nada
+
+`Alt+V` solo desactiva las **respuestas habladas**. El micrófono sigue activo y
+el asistente sigue escuchando, pero responde únicamente en el panel. Comprueba
+el estado con:
+
+```bash
+openassistant status | grep voice_reply_enabled
+```
+
+## Alt+B no reinicia el contexto
+
+```bash
+openassistant reset
+openassistant status
+```
+
+Debe aparecer un `session_id` nuevo. Si el daemon está ocupado, `reset` cancela
+la consulta actual, borra la sesión anterior y crea otra.
+
 ## El asistente responde a la TV o a conversaciones
 
-Es el comportamiento de “siempre escuchando”. Pulsa `Alt+C`, pon
-`enabled = false` en `[voice]`, o añade una palabra clave en una futura versión.
-También puedes subir `vad_threshold`.
+Con la palabra clave activa solo debería reaccionar a “oye opee”. Si sigue
+activándose, sube `vad_threshold` o pulsa `Alt+C`.
 
 ## Los permisos no aparecen
 
 - El panel debe estar abierto para ver los botones; también se pregunta por voz.
+- Los comandos shell ya no piden permiso (salvo `sudo`, `su`, `doas`, `pkexec`
+  y `run0`, que están bloqueados).
+- Las ediciones y las búsquedas web sí piden permiso.
 - Si rechazas, la operación se cancela y se muestra “Permiso rechazado”.
-- Para volver a preguntar, repite la petición; OpenCode no guarda un rechazo
-  permanente salvo que se lo pidas.
 
 ## La sesión de OpenCode se corrompe o quiero empezar de cero
 

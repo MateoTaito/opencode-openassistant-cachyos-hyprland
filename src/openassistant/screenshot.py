@@ -25,8 +25,12 @@ def active_window_context() -> str:
         data = json.loads(result.stdout or "{}")
         title = (data.get("title") or "").strip()
         klass = (data.get("class") or "").strip()
-        if title or klass:
-            return f"Ventana activa: {title or '(sin título)'} [{klass or 'sin clase'}]"
+        # Solo el nombre de la aplicación: el título puede contener información
+        # sensible y la captura ya da el contexto visual.
+        if klass:
+            return f"Aplicación activa: {klass}"
+        if title:
+            return "Aplicación activa: ventana sin clase"
     except (OSError, ValueError, subprocess.TimeoutExpired):
         pass
     return ""

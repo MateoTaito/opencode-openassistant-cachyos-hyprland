@@ -1,7 +1,8 @@
 # OpenAssistant configuration
 # Model used by the hidden OpenCode session. Variant is optional: provider/model#variant.
 [assistant]
-model = "opencode-go/hy4-flash#none"
+# DeepSeek V4.1 Flash 1017 no ofrece variante "none"; "low" es la más baja.
+model = "opencode-go/deepseek-v4.1-flash#low"
 agent = "openassistant"
 workdir = "~"
 max_lines = 2
@@ -37,6 +38,9 @@ vad_silence_ms = 700
 vad_threshold = 300
 pause_while_speaking = true
 sample_rate = 16000
+wake_word = "oye opee"
+wake_word_required = true
+wake_followup_seconds = 12
 
 [privacy]
 log_prompts = false
@@ -46,3 +50,5 @@ keep_audio = false
 screen = "ALT+X"
 panel = "ALT+Z"
 mic = "ALT+C"
+voice = "ALT+V"
+reset = "ALT+B"

@@ -90,14 +90,23 @@ def cmd_ask(args: argparse.Namespace) -> int:
 
 
 def cmd_toggle(kind: str) -> int:
-    path = "/toggle-screen" if kind == "screen" else "/toggle-mic"
-    data = api("POST", path, {})
+    paths = {
+        "screen": "/toggle-screen",
+        "mic": "/toggle-mic",
+        "voice": "/toggle-voice",
+    }
+    data = api("POST", paths[kind], {})
     print(json.dumps(data, ensure_ascii=False))
     return 0
 
 
 def cmd_interrupt(_: argparse.Namespace) -> int:
     print(json.dumps(api("POST", "/interrupt", {}), ensure_ascii=False))
+    return 0
+
+
+def cmd_reset(_: argparse.Namespace) -> int:
+    print(json.dumps(api("POST", "/reset", {}), ensure_ascii=False))
     return 0
 
 
@@ -181,6 +190,8 @@ def cmd_render_binds(_: argparse.Namespace) -> int:
 hl.bind("{key(cfg.hotkeys.screen)}", hl.dsp.exec_cmd("openassistant toggle-screen"))
 hl.bind("{key(cfg.hotkeys.panel)}", hl.dsp.exec_cmd("noctalia msg panel-toggle {PLUGIN_ID}:panel"))
 hl.bind("{key(cfg.hotkeys.mic)}", hl.dsp.exec_cmd("openassistant toggle-mic"))
+hl.bind("{key(cfg.hotkeys.voice)}", hl.dsp.exec_cmd("openassistant toggle-voice"))
+hl.bind("{key(cfg.hotkeys.reset)}", hl.dsp.exec_cmd("openassistant reset"))
 """
     BINDS_PATH.parent.mkdir(parents=True, exist_ok=True)
     BINDS_PATH.write_text(content)
@@ -260,8 +271,8 @@ def cmd_doctor(_: argparse.Namespace) -> int:
     if AGENT_PATH.exists():
         agent = AGENT_PATH.read_text(errors="replace")
         _check("Agente OpenCode", True, str(AGENT_PATH))
-        if "hy4-flash" not in agent:
-            _check("Modelo del agente", False, "no menciona hy4-flash", warn=True)
+        if "deepseek-v4.1-flash" not in agent:
+            _check("Modelo del agente", False, "no menciona deepseek-v4.1-flash", warn=True)
             warn()
     else:
         _check("Agente OpenCode", False, str(AGENT_PATH))
@@ -360,7 +371,7 @@ def cmd_doctor(_: argparse.Namespace) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="openassistant", description="OpenAssistant para CachyOS + Hyprland")
-    parser.add_argument("--version", action="version", version="openassistant 0.1.2")
+    parser.add_argument("--version", action="version", version="openassistant 0.1.3")
     sub = parser.add_subparsers(dest="command", required=True)
 
     p = sub.add_parser("status", help="Muestra el estado del daemon")
@@ -378,6 +389,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("toggle-mic", help="Activa/desactiva el micrófono")
     p.set_defaults(func=lambda _: cmd_toggle("mic"))
+
+    p = sub.add_parser("toggle-voice", help="Activa/desactiva las respuestas habladas")
+    p.set_defaults(func=lambda _: cmd_toggle("voice"))
+
+    p = sub.add_parser("reset", help="Reinicia el agente y borra el contexto")
+    p.set_defaults(func=cmd_reset)
 
     p = sub.add_parser("interrupt", help="Interrumpe la consulta actual")
     p.set_defaults(func=cmd_interrupt)

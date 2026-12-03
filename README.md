@@ -1,9 +1,10 @@
 # OpenAssistant para CachyOS + Hyprland + Noctalia
 
 Asistente permanente construido sobre **OpenCode** con el modelo
-`opencode-go/hy4-flash#none`. Ve tu pantalla bajo demanda, escucha por el
-micrófono del Arctis Nova 7P, responde con voz local (Whisper + Piper) y pide
-permiso antes de modificar archivos o ejecutar acciones sensibles.
+`opencode-go/deepseek-v4.1-flash#low`. DeepSeek V4.1 Flash no ofrece la
+variante `none`; `low` es la más baja disponible. Ve tu pantalla bajo demanda,
+escucha por el micrófono del Arctis Nova 7P, responde con voz local (Whisper +
+Piper) y usa la palabra clave **“oye opee”**.
 
 Probado en:
 
@@ -16,23 +17,27 @@ Probado en:
 ## Qué hace
 
 - Mantiene una **sesión oculta de OpenCode** en `/home/mts` con
-  `hy4-flash#none`; no abre ninguna ventana.
+  `deepseek-v4.1-flash#low`; no abre ninguna ventana.
 - Añade **dos círculos** en la barra de Noctalia, junto al grupo de rendimiento:
   - **Rojo**: captura de pantalla habilitada.
   - **Azul**: micrófono activo.
 - **Alt+X** activa/desactiva la captura de pantalla.
 - **Alt+Z** abre un panel pequeño arriba a la derecha para consultas de texto.
 - **Alt+C** activa/desactiva el micrófono.
-- Con el micrófono activo, cada frase detectada se transcribe y se envía como
-  prompt; la respuesta se muestra y se lee en voz alta.
+- **Alt+V** desactiva las respuestas habladas; sigues pudiendo hablar y el
+  asistente responde solo en el panel.
+- **Alt+B** reinicia el agente y borra el contexto de la conversación.
+- Con el micrófono activo, la voz se transcribe y se envía como prompt después
+  de **“oye opee”**; la respuesta se muestra y se lee en voz alta.
 - Adjunta una captura actual de la pantalla a cada consulta cuando el punto rojo
   está activo.
 - Respuestas de **máximo 2 líneas**. Si hace falta más, el modelo pregunta
   primero si quieres la explicación larga.
 - Si la pregunta es ambigua, pregunta si quieres buscar en internet.
-- Antes de editar archivos, ejecutar shell sensible o buscar en la web, OpenCode
-  genera una solicitud de permiso que aparece en el panel y se pregunta por voz.
-- `sudo`, `su`, `mkfs`, `dd`, apagado y reinicio están bloqueados.
+- Antes de editar archivos o buscar en la web, OpenCode genera una solicitud de
+  permiso que aparece en el panel y se pregunta por voz (sin leer rutas ni
+  comandos completos).
+- Solo `sudo`, `su`, `doas`, `pkexec` y `run0` están bloqueados.
 
 ## Atajos
 
@@ -41,6 +46,8 @@ Probado en:
 | `Alt+X` | Captura de pantalla on/off (punto rojo) |
 | `Alt+Z` | Panel de consulta rápida |
 | `Alt+C` | Micrófono on/off (punto azul) |
+| `Alt+V` | Respuestas habladas on/off; sigue escuchando y responde solo en texto |
+| `Alt+B` | Reinicia el agente y borra el contexto de la conversación |
 
 Los atajos se generan en `~/.config/hypr/config/openassistant.lua` desde
 `~/.config/openassistant/config.toml` con:
@@ -89,6 +96,8 @@ openassistant ask --wait --long "Explícame el error del log"
 openassistant speak "Prueba de voz"
 openassistant toggle-screen
 openassistant toggle-mic
+openassistant toggle-voice
+openassistant reset
 openassistant doctor
 ```
 
@@ -101,7 +110,8 @@ Archivo: `~/.config/openassistant/config.toml`
 
 ```toml
 [assistant]
-model = "opencode-go/hy4-flash#none"
+# DeepSeek V4.1 Flash 1017 no ofrece "none"; "low" es la variante más baja.
+model = "opencode-go/deepseek-v4.1-flash#low"
 agent = "openassistant"
 workdir = "~"
 max_lines = 2
@@ -123,11 +133,16 @@ stt_language = "es"
 tts_voice = "es_ES-davefx-medium"
 vad_silence_ms = 700
 vad_threshold = 300
+wake_word = "oye opee"
+wake_word_required = true
+wake_followup_seconds = 12
 
 [hotkeys]
 screen = "ALT+X"
 panel = "ALT+Z"
 mic = "ALT+C"
+voice = "ALT+V"
+reset = "ALT+B"
 ```
 
 Para cambiar de modelo o de atajos: edita el archivo, reinicia el servicio y
@@ -145,36 +160,38 @@ El agente `openassistant` usa el sistema de permisos de OpenCode V2:
 
 - Lectura de archivos y comandos de solo lectura habituales: permitidos.
 - Abrir apps instaladas con `openassistant-launch`: permitido.
-- Control de ventanas, volumen y media: permitido.
-- Escribir texto con `wtype` o editar/escribir archivos: **pregunta**.
-- Cualquier shell no listado (incluidos `rm`, `mv`, `sed -i`): **pregunta**.
+- Cualquier comando shell: **permitido**, salvo `sudo`, `su`, `doas`,
+  `pkexec` y `run0`, que están denegados.
+- Editar o escribir archivos con las herramientas de edición: **pregunta**.
 - `webfetch` y `websearch`: **pregunta**.
-- `sudo`, `su`, `mkfs`, `dd`, apagado y reinicio: **denegados**.
 
-La confirmación aparece en el panel y también se pregunta por voz cuando el
-micrófono está activo. Responde “sí” o “no”.
+La confirmación aparece en el panel y también se pregunta por voz si las
+respuestas habladas están activas (`Alt+V`). Responde “sí” o “no”.
 
 ## Privacidad
 
 - Las capturas se guardan temporalmente en `/tmp/openassistant` y se borran al
   terminar la consulta.
 - El audio no se guarda.
-- El micrófono empieza **activo**; `Alt+C` lo apaga y el punto azul desaparece.
+- El micrófono empieza **activo** y solo procesa la voz después de **“oye opee”**
+  (o durante los 12 s siguientes a una pregunta del asistente). `Alt+C` lo apaga
+  y el punto azul desaparece.
 - El punto rojo indica que la captura está habilitada; `Alt+X` la apaga.
 - Whisper y Piper corren localmente. Solo el texto (y la captura, si está
   activa) se envía a OpenCode.
-- “Siempre escuchando” puede activarse con la TV o conversaciones de fondo. Si
-  te molesta, pon `enabled = false` en `[voice]` o usa `Alt+C`.
+- El micrófono sigue transcribiendo localmente, pero el texto solo se envía al
+  modelo después de “oye opee”. Si te molesta, pon `enabled = false` en `[voice]`
+  o usa `Alt+C`.
 
 ## Arquitectura
 
 ```
-Alt+X / Alt+Z / Alt+C
+Alt+X / Alt+Z / Alt+C / Alt+V / Alt+B
         │
         ▼
 openassistant (CLI) ──HTTP/SSE──► openassistantd (Python, systemd --user)
                                       │
-                                      ├─ OpenCode (sesión oculta, hy4-flash#none)
+                                      ├─ OpenCode (sesión oculta, deepseek-v4.1-flash#low)
                                       ├─ grim (captura)
                                       ├─ parec → faster-whisper
                                       └─ piper → pw-play

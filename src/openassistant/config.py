@@ -34,7 +34,8 @@ def _merge(base: dict[str, Any], incoming: dict[str, Any]) -> dict[str, Any]:
 
 @dataclass(slots=True)
 class AssistantConfig:
-    model: str = "opencode-go/hy4-flash#none"
+    # DeepSeek V4.1 Flash 1017 no ofrece variante "none"; "low" es la más baja.
+    model: str = "opencode-go/deepseek-v4.1-flash#low"
     agent: str = "openassistant"
     workdir: str = str(HOME)
     max_lines: int = 2
@@ -74,6 +75,9 @@ class VoiceConfig:
     vad_threshold: int = 300
     pause_while_speaking: bool = True
     sample_rate: int = 16000
+    wake_word: str = "oye opee"
+    wake_word_required: bool = True
+    wake_followup_seconds: int = 12
 
 
 @dataclass(slots=True)
@@ -87,6 +91,8 @@ class HotkeysConfig:
     screen: str = "ALT+X"
     panel: str = "ALT+Z"
     mic: str = "ALT+C"
+    voice: str = "ALT+V"
+    reset: str = "ALT+B"
 
 
 @dataclass(slots=True)
@@ -116,7 +122,7 @@ class Config:
 
 DEFAULTS: dict[str, Any] = {
     "assistant": {
-        "model": "opencode-go/hy4-flash#none",
+        "model": "opencode-go/deepseek-v4.1-flash#low",
         "agent": "openassistant",
         "workdir": str(HOME),
         "max_lines": 2,
@@ -147,9 +153,18 @@ DEFAULTS: dict[str, Any] = {
         "vad_threshold": 300,
         "pause_while_speaking": True,
         "sample_rate": 16000,
+        "wake_word": "oye opee",
+        "wake_word_required": True,
+        "wake_followup_seconds": 12,
     },
     "privacy": {"log_prompts": False, "keep_audio": False},
-    "hotkeys": {"screen": "ALT+X", "panel": "ALT+Z", "mic": "ALT+C"},
+    "hotkeys": {
+        "screen": "ALT+X",
+        "panel": "ALT+Z",
+        "mic": "ALT+C",
+        "voice": "ALT+V",
+        "reset": "ALT+B",
+    },
 }
 
 
@@ -190,7 +205,8 @@ def ensure_dirs() -> None:
 EXAMPLE_CONFIG = """# OpenAssistant configuration
 # Model used by the hidden OpenCode session. Variant is optional: provider/model#variant.
 [assistant]
-model = "opencode-go/hy4-flash#none"
+# DeepSeek V4.1 Flash 1017 no ofrece variante "none"; "low" es la más baja.
+model = "opencode-go/deepseek-v4.1-flash#low"
 agent = "openassistant"
 workdir = "~"
 max_lines = 2
@@ -215,7 +231,7 @@ keep_screenshots = false
 
 [voice]
 # The blue dot. Phase 2 installs the local STT/TTS stack and turns this on.
-enabled = false
+enabled = true
 mic_node = "alsa_input.usb-SteelSeries_Arctis_Nova_7P-00.mono-fallback"
 fallback_to_default = true
 stt_model = "small"
@@ -223,8 +239,12 @@ stt_language = "es"
 tts_engine = "piper"
 tts_voice = "es_ES-davefx-medium"
 vad_silence_ms = 700
+vad_threshold = 300
 pause_while_speaking = true
 sample_rate = 16000
+wake_word = "oye opee"
+wake_word_required = true
+wake_followup_seconds = 12
 
 [privacy]
 log_prompts = false
@@ -234,4 +254,6 @@ keep_audio = false
 screen = "ALT+X"
 panel = "ALT+Z"
 mic = "ALT+C"
+voice = "ALT+V"
+reset = "ALT+B"
 """

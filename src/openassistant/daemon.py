@@ -6,6 +6,7 @@ import logging
 import os
 import re
 import secrets
+import shlex
 import signal
 import time
 from pathlib import Path
@@ -37,6 +38,98 @@ def shorten(text: str, max_lines: int, max_chars: int, allow_long: bool = False)
     return short, full, truncated
 
 
+def extract_wake_word(text: str, wake_word: str) -> tuple[bool, str]:
+    """Return (found, command). The wake word may be followed by the command."""
+    wake_words = [part for part in _strip_accents(wake_word.lower()).split() if part]
+    if not wake_words:
+        return True, text
+    words = re.findall(r"\S+", text)
+    normalized = [
+        _strip_accents(word.lower()).strip(".,!?¡¿:;\"'()[]{}")
+        for word in words
+    ]
+    for index in range(min(len(normalized), 6)):
+        if normalized[index] != wake_words[0]:
+            continue
+        cursor = index + 1
+        matched = True
+        for expected in wake_words[1:]:
+            if cursor >= len(normalized):
+                matched = False
+                break
+            token = normalized[cursor]
+            if expected.startswith("o") and expected.endswith("e"):
+                if re.fullmatch(r"o+p[ei]+", token) is not None:
+                    cursor += 1
+                    continue
+                if (
+                    token in {"o", "oh"}
+                    and cursor + 1 < len(normalized)
+                    and re.fullmatch(r"p[ei]+", normalized[cursor + 1]) is not None
+                ):
+                    cursor += 2
+                    continue
+                matched = False
+                break
+            elif token != expected:
+                matched = False
+                break
+            cursor += 1
+        if matched:
+            command = " ".join(words[cursor:]).strip(" ,.;:!?¡¿")
+            return True, command
+    return False, text
+
+
+def describe_permission(data: dict[str, Any]) -> str:
+    """Human description for TTS; never speak full paths or shell commands."""
+    action = str(data.get("action") or "")
+    resources = [str(item) for item in (data.get("resources") or [])]
+    if action == "edit":
+        return "modificar un archivo"
+    if action == "read":
+        return "leer un archivo"
+    if action == "webfetch":
+        return "consultar una página web"
+    if action == "websearch":
+        return "buscar en internet"
+    if action != "shell":
+        return "realizar una acción"
+    command = resources[0] if resources else ""
+    lowered = command.lower()
+    if "openassistant-launch" in lowered:
+        return "abrir una aplicación"
+    open_re = re.compile(
+        r"\b(xdg-open|gio\s+open|handlr|mimeopen|nautilus|dolphin|thunar|pcmanfm|nemo|code|codium|open)\b"
+    )
+    if open_re.search(lowered):
+        try:
+            parts = shlex.split(command)
+        except ValueError:
+            parts = command.split()
+        for token in parts[1:]:
+            if token.startswith("-") or "://" in token:
+                continue
+            path = Path(token).expanduser()
+            try:
+                if path.is_dir():
+                    return "abrir una carpeta"
+                if path.exists():
+                    return "abrir un archivo"
+            except OSError:
+                continue
+        return "abrir un archivo o carpeta"
+    if re.search(r"\brm\b", lowered):
+        return "borrar un archivo o carpeta"
+    if re.search(r"\b(mv|cp)\b", lowered):
+        return "mover o copiar archivos"
+    if re.search(r"\bmkdir\b", lowered):
+        return "crear una carpeta"
+    if re.search(r"\b(pacman|yay|paru|systemctl|systemd)\b", lowered):
+        return "cambiar la configuración del sistema"
+    return "ejecutar un comando"
+
+
 class Assistant:
     def __init__(self, cfg: Config) -> None:
         self.cfg = cfg
@@ -57,6 +150,7 @@ class Assistant:
         self._pending_permission: dict[str, Any] | None = None
         self._last_reject = False
         self._stopping = False
+        self._wake_followup_until = 0.0
         self.voice: VoiceEngine | None = None
 
     async def start(self) -> None:
@@ -175,7 +269,7 @@ class Assistant:
         await self.bus.publish("error", {"message": message})
         self._publish_state()
         self._turn_done.set()
-        if speak and self.voice is not None and self.voice.available:
+        if speak and self.state.voice_reply_enabled and self.voice is not None and self.voice.available:
             asyncio.create_task(self.voice.speak(message))
 
     async def _finish_turn(self, text: str) -> None:
@@ -198,7 +292,14 @@ class Assistant:
             {"text": short, "full": full, "truncated": truncated},
         )
         self._turn_done.set()
-        if short and self.voice is not None and self.voice.available:
+        if short.rstrip().endswith("?"):
+            self._wake_followup_until = time.time() + self.cfg.voice.wake_followup_seconds
+        if (
+            short
+            and self.state.voice_reply_enabled
+            and self.voice is not None
+            and self.voice.available
+        ):
             asyncio.create_task(self.voice.speak(short))
 
     async def _run_events(self) -> None:
@@ -261,16 +362,9 @@ class Assistant:
             self.state.busy = True
             await self.bus.publish("permission", data)
             self._publish_state()
-            if self.voice is not None and self.voice.available:
-                action = str(data.get("action") or "una acción")
-                resources = data.get("resources") or []
-                detail = ", ".join(str(item) for item in resources[:2])
-                if len(detail) > 180:
-                    detail = detail[:177].rstrip() + "…"
-                prompt = f"Permiso para {action}"
-                if detail:
-                    prompt += f": {detail}"
-                prompt += ". ¿Sí o no?"
+            if self.state.voice_reply_enabled and self.voice is not None and self.voice.available:
+                prompt = f"Permiso para {describe_permission(data)}. ¿Sí o no?"
+                LOG.info("Permiso hablado: %s", prompt)
                 asyncio.create_task(self.voice.speak(prompt))
         elif etype == "permission.replied":
             self._pending_permission = None
@@ -290,6 +384,7 @@ class Assistant:
 
     async def toggle_screen(self) -> bool:
         self.state.screen_enabled = not self.state.screen_enabled
+        LOG.info("Captura de pantalla -> %s", "on" if self.state.screen_enabled else "off")
         self._publish_state()
         return self.state.screen_enabled
 
@@ -301,8 +396,70 @@ class Assistant:
             self.state.mic_enabled = not self.state.mic_enabled
             if self.state.mic_enabled:
                 self.state.error = "Voz no instalada; ejecuta `openassistant setup-voice`."
+        LOG.info("Micrófono -> %s", "on" if self.state.mic_enabled else "off")
         self._publish_state()
         return self.state.mic_enabled
+
+    async def toggle_voice(self) -> bool:
+        self.state.voice_reply_enabled = not self.state.voice_reply_enabled
+        LOG.info("Respuestas habladas -> %s", "on" if self.state.voice_reply_enabled else "off")
+        self._publish_state()
+        return self.state.voice_reply_enabled
+
+    async def reset_session(self) -> str:
+        LOG.info("Reiniciando la sesión de OpenCode")
+        try:
+            await self.client.interrupt()
+        except Exception:
+            pass
+        tasks = [task for task in (self._worker, self._events) if task is not None]
+        for task in tasks:
+            task.cancel()
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
+        self._worker = None
+        self._events = None
+        while True:
+            try:
+                self.queue.get_nowait()
+            except asyncio.QueueEmpty:
+                break
+            else:
+                self.queue.task_done()
+        old_session = self.client.session_id
+        if old_session:
+            try:
+                await self.client.request("DELETE", f"/api/session/{old_session}", timeout=20)
+            except Exception as exc:
+                LOG.warning("No se pudo borrar la sesión anterior: %s", exc)
+        self.client.session_id = ""
+        self._pending_permission = None
+        self._last_reject = False
+        self._streaming_message = ""
+        self._wake_followup_until = 0.0
+        self._turn_done = asyncio.Event()
+        self.state.busy = False
+        self.state.answer = ""
+        self.state.full_answer = ""
+        self.state.truncated = False
+        self.state.streaming = ""
+        self.state.error = ""
+        self.state.permission = None
+        self.state.last_query = ""
+        self.state.last_transcript = ""
+        self.state.queue_length = 0
+        self.state.session_id = ""
+        self._publish_state()
+        try:
+            await self.client.ensure_session()
+            self.state.session_id = self.client.session_id
+        except Exception as exc:
+            LOG.exception("No se pudo crear la nueva sesión")
+            self.state.error = f"No se pudo crear la sesión: {exc}"
+        self._worker = asyncio.create_task(self._run_worker(), name="openassistant-worker")
+        self._events = asyncio.create_task(self._run_events(), name="openassistant-events")
+        self._publish_state()
+        return self.client.session_id
 
     async def _on_tts(self, active: bool) -> None:
         self.state.tts_active = active
@@ -333,9 +490,27 @@ class Assistant:
                 except Exception as exc:
                     LOG.warning("No se pudo rechazar el permiso: %s", exc)
                 return
-            if self.voice is not None and self.voice.available:
+            if self.state.voice_reply_enabled and self.voice is not None and self.voice.available:
                 await self.voice.speak("¿Sí o no?")
             return
+
+        if self.cfg.voice.wake_word_required and self.cfg.voice.wake_word:
+            found, command = extract_wake_word(text, self.cfg.voice.wake_word)
+            if not found and time.time() >= self._wake_followup_until:
+                LOG.debug("Ignorando voz sin palabra clave: %s", text)
+                return
+            if found and not command:
+                self._wake_followup_until = time.time() + self.cfg.voice.wake_followup_seconds
+                if self.state.voice_reply_enabled and self.voice is not None and self.voice.available:
+                    await self.voice.speak("¿Qué quieres?")
+                else:
+                    self.state.answer = "¿Qué quieres?"
+                    self._publish_state()
+                return
+            if found:
+                text = command
+            self._wake_followup_until = 0.0
+
         try:
             await self.ask(text)
         except Exception as exc:
@@ -420,6 +595,14 @@ def make_app(assistant: Assistant, token: str) -> web.Application:
         enabled = await assistant.toggle_mic()
         return web.json_response({"ok": True, "mic_enabled": enabled})
 
+    async def toggle_voice(_: web.Request) -> web.Response:
+        enabled = await assistant.toggle_voice()
+        return web.json_response({"ok": True, "voice_reply_enabled": enabled})
+
+    async def reset_session(_: web.Request) -> web.Response:
+        session_id = await assistant.reset_session()
+        return web.json_response({"ok": True, "session_id": session_id})
+
     async def permission(request: web.Request) -> web.Response:
         try:
             body = await request.json()
@@ -469,6 +652,8 @@ def make_app(assistant: Assistant, token: str) -> web.Application:
     app.router.add_post("/explain", explain)
     app.router.add_post("/toggle-screen", toggle_screen)
     app.router.add_post("/toggle-mic", toggle_mic)
+    app.router.add_post("/toggle-voice", toggle_voice)
+    app.router.add_post("/reset", reset_session)
     app.router.add_post("/permission", permission)
     app.router.add_post("/interrupt", interrupt)
     app.router.add_post("/speak", speak)

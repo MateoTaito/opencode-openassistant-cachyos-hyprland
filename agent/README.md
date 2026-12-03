@@ -4,17 +4,17 @@
 
 Contiene:
 
-- El modelo `opencode-go/hy4-flash#none`.
+- El modelo `opencode-go/deepseek-v4.1-flash#low`. El proveedor no ofrece la
+  variante `none` para este modelo; `low` es la más baja disponible.
 - El límite de dos líneas y la pregunta para explicaciones largas.
 - La regla de preguntar antes de buscar en internet cuando hay ambigüedad.
 - El contexto del equipo: CachyOS, Hyprland 0.57 con Lua, Noctalia 5.6,
   monitores y Arctis Nova 7P.
 - Las reglas de permisos V2:
-  - `edit` y `shell` en `ask`;
-  - allowlist de lectura, control de ventanas/audio/media, `openassistant-launch`
-    y `openassistant-screenshot`;
+  - `edit` en `ask`;
+  - `shell` en `allow`, salvo `sudo`, `su`, `doas`, `pkexec` y `run0`, que están
+    denegados;
   - `webfetch`/`websearch` en `ask`;
-  - `sudo`, `su`, `mkfs`, `dd`, apagado y reinicio en `deny`;
   - `subagent` y `question` en `deny`.
 
 Si cambias el modelo o los atajos, hazlo en

@@ -5,7 +5,7 @@
 - CachyOS (o Arch) con Hyprland.
 - Noctalia Shell 5.6+ con soporte de plugins (API 3–56).
 - OpenCode 2.4+ con el proveedor `opencode-go` autenticado y el modelo
-  `hy4-flash` disponible.
+  `deepseek-v4.1-flash` disponible.
 - PipeWire + WirePlumber.
 - `uv`, `git`, `curl`, `grim`, `libnotify`.
 - Python 3.12 (el instalador lo obtiene con `uv`; no hace falta el del sistema).
@@ -13,7 +13,7 @@
 Comprueba el modelo:
 
 ```bash
-opencode models | grep hy4-flash
+opencode models | grep deepseek-v4.1-flash
 opencode auth list
 ```
 

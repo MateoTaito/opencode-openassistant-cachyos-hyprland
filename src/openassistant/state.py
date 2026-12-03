@@ -13,6 +13,7 @@ class State:
     screen_enabled: bool = True
     mic_enabled: bool = False
     voice_online: bool = False
+    voice_reply_enabled: bool = True
     busy: bool = False
     tts_active: bool = False
     session_id: str = ""

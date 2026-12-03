@@ -29,6 +29,7 @@ local function render()
   barWidget.setTooltip({
     { key = "Pantalla", value = screen and "activa" or "off" },
     { key = "Micrófono", value = mic and "activo" or "off" },
+    { key = "Respuestas", value = state.voice_reply_enabled == false and "texto" or "voz" },
     { key = "Daemon", value = online and "conectado" or "sin conexión" },
   })
   barWidget.render(ui.row({ gap = 6, align = "center" }, {

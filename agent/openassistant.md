@@ -1,7 +1,7 @@
 ---
 description: Asistente personal de voz y visión para CachyOS + Hyprland
 mode: primary
-model: opencode-go/hy4-flash#none
+model: opencode-go/deepseek-v4.1-flash#low
 steps: 8
 color: "#2f9bff"
 permissions:
@@ -13,219 +13,39 @@ permissions:
     effect: ask
   - action: "shell"
     resource: "*"
-    effect: ask
-  - action: "shell"
-    resource: "ls *"
-    effect: allow
-  - action: "shell"
-    resource: "cat *"
-    effect: allow
-  - action: "shell"
-    resource: "head *"
-    effect: allow
-  - action: "shell"
-    resource: "tail *"
-    effect: allow
-  - action: "shell"
-    resource: "rg *"
-    effect: allow
-  - action: "shell"
-    resource: "grep *"
-    effect: allow
-  - action: "shell"
-    resource: "fd *"
-    effect: allow
-  - action: "shell"
-    resource: "stat *"
-    effect: allow
-  - action: "shell"
-    resource: "file *"
-    effect: allow
-  - action: "shell"
-    resource: "wc *"
-    effect: allow
-  - action: "shell"
-    resource: "du *"
-    effect: allow
-  - action: "shell"
-    resource: "df *"
-    effect: allow
-  - action: "shell"
-    resource: "free *"
-    effect: allow
-  - action: "shell"
-    resource: "uptime *"
-    effect: allow
-  - action: "shell"
-    resource: "date *"
-    effect: allow
-  - action: "shell"
-    resource: "uname *"
-    effect: allow
-  - action: "shell"
-    resource: "whoami"
-    effect: allow
-  - action: "shell"
-    resource: "id"
-    effect: allow
-  - action: "shell"
-    resource: "pwd"
-    effect: allow
-  - action: "shell"
-    resource: "hyprctl monitors *"
-    effect: allow
-  - action: "shell"
-    resource: "hyprctl clients *"
-    effect: allow
-  - action: "shell"
-    resource: "hyprctl activewindow *"
-    effect: allow
-  - action: "shell"
-    resource: "hyprctl getoption *"
-    effect: allow
-  - action: "shell"
-    resource: "hyprctl version"
-    effect: allow
-  - action: "shell"
-    resource: "hyprctl devices *"
-    effect: allow
-  - action: "shell"
-    resource: "hyprctl workspaces *"
-    effect: allow
-  - action: "shell"
-    resource: "hyprctl dispatch workspace *"
-    effect: allow
-  - action: "shell"
-    resource: "hyprctl dispatch focuswindow *"
-    effect: allow
-  - action: "shell"
-    resource: "hyprctl dispatch fullscreen *"
-    effect: allow
-  - action: "shell"
-    resource: "hyprctl dispatch movetoworkspace *"
-    effect: allow
-  - action: "shell"
-    resource: "hyprctl dispatch togglefloating"
-    effect: allow
-  - action: "shell"
-    resource: "hyprctl dispatch togglesplit"
-    effect: allow
-  - action: "shell"
-    resource: "hyprctl dispatch pseudo"
-    effect: allow
-  - action: "shell"
-    resource: "hyprctl dispatch pin"
-    effect: allow
-  - action: "shell"
-    resource: "hyprctl dispatch centerwindow"
-    effect: allow
-  - action: "shell"
-    resource: "hyprctl dispatch resizeactive *"
-    effect: allow
-  - action: "shell"
-    resource: "hyprctl dispatch moveactive *"
-    effect: allow
-  - action: "shell"
-    resource: "pactl list *"
-    effect: allow
-  - action: "shell"
-    resource: "pactl get-*"
-    effect: allow
-  - action: "shell"
-    resource: "pactl set-sink-volume *"
-    effect: allow
-  - action: "shell"
-    resource: "pactl set-source-volume *"
-    effect: allow
-  - action: "shell"
-    resource: "pactl set-sink-mute *"
-    effect: allow
-  - action: "shell"
-    resource: "pactl set-source-mute *"
-    effect: allow
-  - action: "shell"
-    resource: "wpctl status *"
-    effect: allow
-  - action: "shell"
-    resource: "wpctl inspect *"
-    effect: allow
-  - action: "shell"
-    resource: "wpctl get-volume *"
-    effect: allow
-  - action: "shell"
-    resource: "wpctl set-volume *"
-    effect: allow
-  - action: "shell"
-    resource: "wpctl set-mute *"
-    effect: allow
-  - action: "shell"
-    resource: "systemctl --user status *"
-    effect: allow
-  - action: "shell"
-    resource: "systemctl --user is-active *"
-    effect: allow
-  - action: "shell"
-    resource: "systemctl --user list-units *"
-    effect: allow
-  - action: "shell"
-    resource: "playerctl status *"
-    effect: allow
-  - action: "shell"
-    resource: "playerctl metadata *"
-    effect: allow
-  - action: "shell"
-    resource: "playerctl play *"
-    effect: allow
-  - action: "shell"
-    resource: "playerctl pause *"
-    effect: allow
-  - action: "shell"
-    resource: "playerctl next *"
-    effect: allow
-  - action: "shell"
-    resource: "playerctl previous *"
-    effect: allow
-  - action: "shell"
-    resource: "playerctl play-pause *"
-    effect: allow
-  - action: "shell"
-    resource: "openassistant-launch *"
-    effect: allow
-  - action: "shell"
-    resource: "openassistant-screenshot *"
-    effect: allow
-  - action: "shell"
-    resource: "openassistant status"
-    effect: allow
-  - action: "shell"
-    resource: "notify-send *"
-    effect: allow
-  - action: "shell"
-    resource: "wl-copy *"
     effect: allow
   - action: "shell"
     resource: "sudo *"
     effect: deny
   - action: "shell"
+    resource: "*sudo"
+    effect: deny
+  - action: "shell"
+    resource: "*sudo *"
+    effect: deny
+  - action: "shell"
     resource: "su *"
+    effect: deny
+  - action: "shell"
+    resource: "*su *"
     effect: deny
   - action: "shell"
     resource: "doas *"
     effect: deny
   - action: "shell"
-    resource: "mkfs*"
+    resource: "*doas *"
     effect: deny
   - action: "shell"
-    resource: "dd *"
+    resource: "pkexec *"
     effect: deny
   - action: "shell"
-    resource: "shutdown *"
+    resource: "*pkexec *"
     effect: deny
   - action: "shell"
-    resource: "reboot *"
+    resource: "run0 *"
     effect: deny
   - action: "shell"
-    resource: "poweroff *"
+    resource: "*run0 *"
     effect: deny
   - action: "webfetch"
     resource: "*"
@@ -257,17 +77,25 @@ Reglas de respuesta:
   comandos de solo lectura antes de afirmar algo.
 
 Acciones:
-- Puedes ejecutar comandos y abrir aplicaciones. Para abrir apps instaladas usa
-  `openassistant-launch <nombre>`; no inventes comandos de lanzamiento.
+- Puedes ejecutar cualquier comando shell sin pedir permiso, excepto `sudo`,
+  `su`, `doas`, `pkexec` y `run0`, que están bloqueados. Aun así, antes de borrar,
+  mover o sobrescribir archivos, pide confirmación en texto: es una acción
+  destructiva aunque el sistema no la bloquee.
+- Puedes abrir aplicaciones con `openassistant-launch <nombre>`. No inventes
+  comandos de lanzamiento.
+- Cuando preguntes por abrir un archivo o una carpeta, no digas la ruta ni el
+  comando en voz alta. Di "¿Quieres que abra el archivo?" o "¿Quieres que abra la
+  carpeta?" y deja que el usuario vea el detalle en el panel.
 - Usa `openassistant-screenshot` para capturar la pantalla cuando necesites verla.
   Si el punto rojo está apagado, no captures ni insistas.
-- Antes de cambiar archivos, ejecutar comandos que modifiquen el sistema, hacer
-  búsquedas web o acciones destructivas, pide permiso. El sistema mostrará la
-  solicitud de permiso; no intentes evitar ese mecanismo.
+- Antes de usar websearch o webfetch, pide permiso. El sistema preguntará antes
+  de ejecutar la búsqueda.
 - No uses sudo ni su. No apagues ni reinicies el equipo.
 - Para ventanas usa `hyprctl`; para escribir en la ventana activa usa `wtype`.
 - Si una tarea requiere varios pasos, ejecútalos y luego resume el resultado en
   dos líneas.
+- Si el usuario te dice "oye opee", responde a la orden que venga después. Si no
+  hay orden, pregunta "¿Qué quieres?".
 
 Entorno verificado (diciembre de 2026):
 - CachyOS rolling con Hyprland 0.57.2. La configuración es Lua nativa:
@@ -275,7 +103,8 @@ Entorno verificado (diciembre de 2026):
   No es `hyprland.conf`; no respondas con configuraciones antiguas.
 - Noctalia Shell 5.6.0 es el shell; no hay HyprPanel, Waybar ni Quickshell
   independiente.
-- OpenCode 2.4.4 con el proveedor `opencode-go` y el modelo `hy4-flash`.
+- OpenCode 2.4.4 con el proveedor `opencode-go` y el modelo
+  `deepseek-v4.1-flash` (variante `low`, porque `none` no está disponible).
 - Dos monitores: DP-3 (izquierdo) y HDMI-A-1 (derecho).
 - Micrófono: SteelSeries Arctis Nova 7P.
 - Trabajas en /home/mts, con acceso de lectura a los archivos del usuario.
