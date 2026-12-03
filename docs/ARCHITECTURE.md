@@ -26,14 +26,13 @@ Alt+Z → panel Noctalia → POST /ask → cola del daemon
 
 ```
 parec (Arctis) → VAD 30 ms → faster-whisper (es, int8)
-              → filtro "oye opee" → POST /ask
-              → OpenCode → Piper → pw-play (si Alt+V está en voz)
+              → POST /ask → OpenCode
+              → Piper → pw-play (si Alt+V está en voz)
 ```
 
-La palabra clave se busca en los primeros términos de la transcripción y se
-elimina antes de enviar el prompt. Las respuestas de permiso (“sí”/“no”) no
-requieren palabra clave. Si el asistente termina con una pregunta, se abre una
-ventana de seguimiento de 12 s para contestar sin repetirla.
+La transcripción se envía directamente al modelo mientras el micrófono esté
+activo. La palabra clave “oye opee” se probó y se retiró por baja precisión;
+queda como trabajo futuro con un detector dedicado.
 
 Mientras Piper habla, el daemon descarta frames del micrófono para evitar el
 bucle de eco. Al terminar, vuelve a escuchar.

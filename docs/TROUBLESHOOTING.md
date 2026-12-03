@@ -81,14 +81,13 @@ openassistant speak "Prueba de voz"
   `~/.local/share/openassistant/models/piper/es_ES-davefx-medium.onnx`.
 - Si usas otro sink, cámbialo con `wpctl set-default <id>`.
 
-## La voz no se activa con “oye opee”
+## La voz no llega al modelo
 
-- La frase debe ir al principio: “Oye opee, abre Firefox”.
-- La transcripción puede variar; se aceptan “oye ope”, “oye opee” y “oye opi”.
-- Si el asistente acaba de hacerte una pregunta, tienes 12 s para responder sin
-  repetir la palabra clave.
-- Si no funciona, revisa `last_transcript` con `openassistant status` y ajusta
-  `wake_word` o `vad_threshold`.
+- Comprueba que el punto azul esté encendido (`Alt+C`).
+- Revisa `last_transcript` con `openassistant status`; si está vacío, el VAD no
+  está detectando voz. Baja `vad_threshold` o revisa `parec`.
+- La palabra clave “oye opee” se retiró por baja precisión; no hace falta decir
+  nada especial, pero tampoco hay filtro contra conversaciones de fondo.
 
 ## Alt+V no cambia nada
 
@@ -112,8 +111,10 @@ la consulta actual, borra la sesión anterior y crea otra.
 
 ## El asistente responde a la TV o a conversaciones
 
-Con la palabra clave activa solo debería reaccionar a “oye opee”. Si sigue
-activándose, sube `vad_threshold` o pulsa `Alt+C`.
+Actualmente la escucha es continua y no hay palabra clave activa: cualquier
+frase detectada se envía al modelo. Pulsa `Alt+C`, pon `enabled = false` en
+`[voice]` o sube `vad_threshold`. La palabra clave fiable queda como trabajo
+futuro.
 
 ## Los permisos no aparecen
 

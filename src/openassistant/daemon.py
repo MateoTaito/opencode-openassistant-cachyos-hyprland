@@ -38,49 +38,6 @@ def shorten(text: str, max_lines: int, max_chars: int, allow_long: bool = False)
     return short, full, truncated
 
 
-def extract_wake_word(text: str, wake_word: str) -> tuple[bool, str]:
-    """Return (found, command). The wake word may be followed by the command."""
-    wake_words = [part for part in _strip_accents(wake_word.lower()).split() if part]
-    if not wake_words:
-        return True, text
-    words = re.findall(r"\S+", text)
-    normalized = [
-        _strip_accents(word.lower()).strip(".,!?¡¿:;\"'()[]{}")
-        for word in words
-    ]
-    for index in range(min(len(normalized), 6)):
-        if normalized[index] != wake_words[0]:
-            continue
-        cursor = index + 1
-        matched = True
-        for expected in wake_words[1:]:
-            if cursor >= len(normalized):
-                matched = False
-                break
-            token = normalized[cursor]
-            if expected.startswith("o") and expected.endswith("e"):
-                if re.fullmatch(r"o+p[ei]+", token) is not None:
-                    cursor += 1
-                    continue
-                if (
-                    token in {"o", "oh"}
-                    and cursor + 1 < len(normalized)
-                    and re.fullmatch(r"p[ei]+", normalized[cursor + 1]) is not None
-                ):
-                    cursor += 2
-                    continue
-                matched = False
-                break
-            elif token != expected:
-                matched = False
-                break
-            cursor += 1
-        if matched:
-            command = " ".join(words[cursor:]).strip(" ,.;:!?¡¿")
-            return True, command
-    return False, text
-
-
 def describe_permission(data: dict[str, Any]) -> str:
     """Human description for TTS; never speak full paths or shell commands."""
     action = str(data.get("action") or "")
@@ -150,7 +107,6 @@ class Assistant:
         self._pending_permission: dict[str, Any] | None = None
         self._last_reject = False
         self._stopping = False
-        self._wake_followup_until = 0.0
         self.voice: VoiceEngine | None = None
 
     async def start(self) -> None:
@@ -292,8 +248,6 @@ class Assistant:
             {"text": short, "full": full, "truncated": truncated},
         )
         self._turn_done.set()
-        if short.rstrip().endswith("?"):
-            self._wake_followup_until = time.time() + self.cfg.voice.wake_followup_seconds
         if (
             short
             and self.state.voice_reply_enabled
@@ -436,7 +390,6 @@ class Assistant:
         self._pending_permission = None
         self._last_reject = False
         self._streaming_message = ""
-        self._wake_followup_until = 0.0
         self._turn_done = asyncio.Event()
         self.state.busy = False
         self.state.answer = ""
@@ -493,23 +446,6 @@ class Assistant:
             if self.state.voice_reply_enabled and self.voice is not None and self.voice.available:
                 await self.voice.speak("¿Sí o no?")
             return
-
-        if self.cfg.voice.wake_word_required and self.cfg.voice.wake_word:
-            found, command = extract_wake_word(text, self.cfg.voice.wake_word)
-            if not found and time.time() >= self._wake_followup_until:
-                LOG.debug("Ignorando voz sin palabra clave: %s", text)
-                return
-            if found and not command:
-                self._wake_followup_until = time.time() + self.cfg.voice.wake_followup_seconds
-                if self.state.voice_reply_enabled and self.voice is not None and self.voice.available:
-                    await self.voice.speak("¿Qué quieres?")
-                else:
-                    self.state.answer = "¿Qué quieres?"
-                    self._publish_state()
-                return
-            if found:
-                text = command
-            self._wake_followup_until = 0.0
 
         try:
             await self.ask(text)

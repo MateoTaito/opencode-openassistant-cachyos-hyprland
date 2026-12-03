@@ -3,8 +3,8 @@
 Asistente permanente construido sobre **OpenCode** con el modelo
 `opencode-go/deepseek-v4.1-flash#low`. DeepSeek V4.1 Flash no ofrece la
 variante `none`; `low` es la más baja disponible. Ve tu pantalla bajo demanda,
-escucha por el micrófono del Arctis Nova 7P, responde con voz local (Whisper +
-Piper) y usa la palabra clave **“oye opee”**.
+escucha por el micrófono del Arctis Nova 7P y responde con voz local (Whisper +
+Piper).
 
 Probado en:
 
@@ -27,8 +27,8 @@ Probado en:
 - **Alt+V** desactiva las respuestas habladas; sigues pudiendo hablar y el
   asistente responde solo en el panel.
 - **Alt+B** reinicia el agente y borra el contexto de la conversación.
-- Con el micrófono activo, la voz se transcribe y se envía como prompt después
-  de **“oye opee”**; la respuesta se muestra y se lee en voz alta.
+- Con el micrófono activo, la voz se transcribe y se envía como prompt; la
+  respuesta se muestra y se lee en voz alta (o solo en texto con `Alt+V`).
 - Adjunta una captura actual de la pantalla a cada consulta cuando el punto rojo
   está activo.
 - Respuestas de **máximo 2 líneas**. Si hace falta más, el modelo pregunta
@@ -136,9 +136,6 @@ stt_language = "es"
 tts_voice = "es_ES-davefx-medium"
 vad_silence_ms = 700
 vad_threshold = 300
-wake_word = "oye opee"
-wake_word_required = true
-wake_followup_seconds = 12
 
 [hotkeys]
 screen = "ALT+X"
@@ -176,15 +173,14 @@ respuestas habladas están activas (`Alt+V`). Responde “sí” o “no”.
 - Las capturas se guardan temporalmente en `/tmp/openassistant` y se borran al
   terminar la consulta.
 - El audio no se guarda.
-- El micrófono empieza **activo** y solo procesa la voz después de **“oye opee”**
-  (o durante los 12 s siguientes a una pregunta del asistente). `Alt+C` lo apaga
-  y el punto azul desaparece.
+- El micrófono empieza **activo** y toda frase detectada se transcribe y se envía
+  al modelo. `Alt+C` lo apaga y el punto azul desaparece.
 - El punto rojo indica que la captura está habilitada; `Alt+X` la apaga.
 - Whisper y Piper corren localmente. Solo el texto (y la captura, si está
   activa) se envía a OpenCode.
-- El micrófono sigue transcribiendo localmente, pero el texto solo se envía al
-  modelo después de “oye opee”. Si te molesta, pon `enabled = false` en `[voice]`
-  o usa `Alt+C`.
+- Si te molesta la escucha permanente, pon `enabled = false` en `[voice]` o usa
+  `Alt+C`. La palabra clave “oye opee” se retiró por baja precisión; queda como
+  trabajo futuro (ver abajo).
 
 ## Arquitectura
 
@@ -238,6 +234,13 @@ uv pip install -e '.[voice]'
 ```
 
 No hay que ejecutar nada como root.
+
+## Trabajo futuro
+
+- **Palabra clave “oye opee”**: se implementó y se retiró porque Whisper la
+  reconocía de forma irregular. Queda pendiente usar un detector dedicado
+  (openWakeWord, Porcupine o similar) en lugar de filtrar transcripciones.
+- Detección de intención para no enviar conversaciones de fondo al modelo.
 
 ## Licencia
 

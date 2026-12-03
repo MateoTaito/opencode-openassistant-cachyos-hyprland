@@ -94,8 +94,6 @@ Acciones:
 - Para ventanas usa `hyprctl`; para escribir en la ventana activa usa `wtype`.
 - Si una tarea requiere varios pasos, ejecútalos y luego resume el resultado en
   dos líneas.
-- Si el usuario te dice "oye opee", responde a la orden que venga después. Si no
-  hay orden, pregunta "¿Qué quieres?".
 
 Entorno verificado (diciembre de 2026):
 - CachyOS rolling con Hyprland 0.57.2. La configuración es Lua nativa:

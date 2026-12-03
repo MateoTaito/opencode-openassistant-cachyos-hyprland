@@ -2,7 +2,7 @@ import struct
 import unittest
 
 from openassistant.config import load_config
-from openassistant.daemon import describe_permission, extract_wake_word, shorten
+from openassistant.daemon import describe_permission, shorten
 from openassistant.voice import FRAME_BYTES, VoiceEngine, clean_for_speech
 
 
@@ -58,33 +58,6 @@ class VadTests(unittest.TestCase):
                 utterances.append(pcm)
         self.assertEqual(len(utterances), 1)
         self.assertGreater(len(utterances[0]), FRAME_BYTES * 15)
-
-
-class WakeWordTests(unittest.TestCase):
-    def test_wake_word_and_command(self):
-        found, command = extract_wake_word("Oye opee, abre Firefox", "oye opee")
-        self.assertTrue(found)
-        self.assertEqual(command, "abre Firefox")
-
-    def test_wake_word_variant(self):
-        found, command = extract_wake_word("oye ope sube el volumen", "oye opee")
-        self.assertTrue(found)
-        self.assertEqual(command, "sube el volumen")
-
-    def test_wake_word_split(self):
-        found, command = extract_wake_word("oye o pee abre Firefox", "oye opee")
-        self.assertTrue(found)
-        self.assertEqual(command, "abre Firefox")
-
-    def test_wake_word_alone(self):
-        found, command = extract_wake_word("Oye opee", "oye opee")
-        self.assertTrue(found)
-        self.assertEqual(command, "")
-
-    def test_no_wake_word(self):
-        found, command = extract_wake_word("abre Firefox", "oye opee")
-        self.assertFalse(found)
-        self.assertEqual(command, "abre Firefox")
 
 
 class PermissionDescriptionTests(unittest.TestCase):

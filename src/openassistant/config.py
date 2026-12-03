@@ -75,9 +75,10 @@ class VoiceConfig:
     vad_threshold: int = 300
     pause_while_speaking: bool = True
     sample_rate: int = 16000
-    wake_word: str = "oye opee"
-    wake_word_required: bool = True
-    wake_followup_seconds: int = 12
+    # Reservado para una futura palabra clave; el filtro actual está desactivado.
+    wake_word: str = ""
+    wake_word_required: bool = False
+    wake_followup_seconds: int = 0
 
 
 @dataclass(slots=True)
@@ -153,9 +154,9 @@ DEFAULTS: dict[str, Any] = {
         "vad_threshold": 300,
         "pause_while_speaking": True,
         "sample_rate": 16000,
-        "wake_word": "oye opee",
-        "wake_word_required": True,
-        "wake_followup_seconds": 12,
+        "wake_word": "",
+        "wake_word_required": False,
+        "wake_followup_seconds": 0,
     },
     "privacy": {"log_prompts": False, "keep_audio": False},
     "hotkeys": {
@@ -242,9 +243,6 @@ vad_silence_ms = 700
 vad_threshold = 300
 pause_while_speaking = true
 sample_rate = 16000
-wake_word = "oye opee"
-wake_word_required = true
-wake_followup_seconds = 12
 
 [privacy]
 log_prompts = false

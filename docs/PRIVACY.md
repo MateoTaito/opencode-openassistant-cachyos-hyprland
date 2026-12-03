@@ -32,16 +32,18 @@ Whisper y Piper se ejecutan **localmente**; el audio no sale del equipo.
 | Voz | `Alt+V` | Desactiva el TTS; el micrófono sigue activo y responde en texto. |
 | Contexto | `Alt+B` | Borra la sesión y crea una nueva sin historial. |
 
-El micrófono empieza activo, pero solo procesa la voz después de **“oye opee”**
-(o durante los 12 s siguientes a una pregunta del asistente). Si no quieres
-escucha permanente, pon `enabled = false` en `[voice]` o pulsa `Alt+C` al
-iniciar.
+El micrófono empieza activo: toda frase detectada se transcribe localmente y se
+envía al modelo. Si no quieres escucha permanente, pon `enabled = false` en
+`[voice]` o pulsa `Alt+C` al iniciar.
+
+La palabra clave “oye opee” se probó y se retiró por baja precisión. Queda como
+trabajo futuro con un detector dedicado.
 
 ## Recomendaciones
 
 - Usa el micrófono del Arctis, no un micrófono de ambiente, para reducir ruido y
   activaciones accidentales.
-- Si hay TV o conversaciones de fondo, apaga el micrófono; la palabra clave
-  “oye opee” reduce activaciones accidentales.
+- Si hay TV o conversaciones de fondo, apaga el micrófono con `Alt+C`; una
+  palabra clave fiable queda como trabajo futuro.
 - Revisa las solicitudes de permiso antes de aprobar `shell` o `edit`.
 - No ejecutes el daemon como root.

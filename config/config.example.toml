@@ -38,9 +38,6 @@ vad_silence_ms = 700
 vad_threshold = 300
 pause_while_speaking = true
 sample_rate = 16000
-wake_word = "oye opee"
-wake_word_required = true
-wake_followup_seconds = 12
 
 [privacy]
 log_prompts = false
