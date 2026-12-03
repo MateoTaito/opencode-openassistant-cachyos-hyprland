@@ -160,7 +160,8 @@ class OpenCodeDiscoveryTests(unittest.TestCase):
 
 class ConfigTests(unittest.TestCase):
     def test_default_model_variant(self):
-        cfg = load_config()
+        # Probar los valores por defecto, no la configuración viva del usuario.
+        cfg = load_config(Path("/nonexistent/openassistant.toml"))
         provider, model, variant = cfg.model
         self.assertEqual(provider, "opencode-go")
         self.assertEqual(model, "deepseek-v4.1-flash")

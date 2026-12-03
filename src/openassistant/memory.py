@@ -264,7 +264,11 @@ class MemoryStore:
 def _shell_candidates(command: str) -> Iterable[tuple[str, str, str]]:
     # App lanzada con el wrapper del asistente.
     for match in re.finditer(r"\bopenassistant-launch\s+([^\s;&|]+)", command):
-        app = _clean_path_token(match.group(1))
+        raw = match.group(1)
+        # Ignorar flags (--list, --help), redirecciones y números de fd.
+        if raw.startswith("-") or raw[0].isdigit():
+            continue
+        app = _clean_path_token(raw)
         if app:
             yield "app", app, app
 
