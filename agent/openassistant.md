@@ -2,7 +2,7 @@
 description: Asistente personal de voz y visión para CachyOS + Hyprland
 mode: primary
 model: opencode-go/deepseek-v4.1-flash#low
-steps: 8
+steps: 24
 color: "#2f9bff"
 permissions:
   - action: "*"
