@@ -18,6 +18,7 @@ end
 
 local function state_signature()
   local permission = state.permission
+  local question = state.question
   return table.concat({
     tostring(state.online),
     tostring(state.busy),
@@ -29,6 +30,8 @@ local function state_signature()
     tostring(state.voice_reply_enabled),
     tostring(state.voice_online),
     tostring(permission and (permission.id or true) or false),
+    tostring(question and (question.kind or true) or false),
+    tostring(question and question.text or ""),
   }, "\1")
 end
 
@@ -48,6 +51,9 @@ local function status_text()
   end
   if state.permission then
     return "Permiso pendiente" .. voice_mode()
+  end
+  if state.question then
+    return "Pregunta pendiente" .. voice_mode()
   end
   if state.working then
     if state.tts_active then
@@ -82,6 +88,9 @@ local function answer_text()
     end
     return "Permiso para " .. action .. ":\n" .. detail
   end
+  if state.question then
+    return tostring(state.question.text or "Responde sí o no.")
+  end
   if state.busy and state.streaming and state.streaming ~= "" then
     return state.streaming
   end
@@ -108,6 +117,16 @@ local function permission_buttons()
   })
 end
 
+local function question_buttons()
+  if not state.question or state.question.kind ~= "stale" then
+    return nil
+  end
+  return ui.row({ gap = 8, align = "center" }, {
+    ui.button({ text = "Sí, borrar", onClick = "onStaleYes" }),
+    ui.button({ text = "No", onClick = "onStaleNo" }),
+  })
+end
+
 local function render()
   dirty = false
   local header = ui.row({ align = "center", gap = 6 }, {
@@ -128,7 +147,7 @@ local function render()
       ui.label({
         text = answer_text(),
         color = (state.error and state.error ~= "") and "error" or "on_surface",
-        maxLines = state.permission and 8 or 6,
+        maxLines = (state.permission or state.question) and 8 or 6,
       }),
     }),
   }
@@ -136,18 +155,23 @@ local function render()
   local permission = permission_buttons()
   if permission ~= nil then
     table.insert(body, permission)
-  elseif state.truncated then
-    table.insert(body, ui.row({ gap = 8, align = "center" }, {
-      ui.label({ text = "Respuesta recortada", fontSize = 12, color = "on_surface_variant", flexGrow = 1 }),
-      ui.button({ text = "Ver más", onClick = "onExplain" }),
-    }))
+  else
+    local question = question_buttons()
+    if question ~= nil then
+      table.insert(body, question)
+    elseif state.truncated then
+      table.insert(body, ui.row({ gap = 8, align = "center" }, {
+        ui.label({ text = "Respuesta recortada", fontSize = 12, color = "on_surface_variant", flexGrow = 1 }),
+        ui.button({ text = "Ver más", onClick = "onExplain" }),
+      }))
+    end
   end
 
   table.insert(body, ui.row({ gap = 8, align = "center" }, {
     ui.input({
       key = "query-" .. tostring(open_count) .. "-" .. tostring(input_generation),
       value = draft,
-      placeholder = state.permission and "Responde el permiso arriba" or "Pregunta rápida…",
+      placeholder = state.permission and "Responde el permiso arriba" or (state.question and "Responde sí o no" or "Pregunta rápida…"),
       focus = true,
       submitOnEnter = true,
       onChange = "onQueryChange",
@@ -244,6 +268,7 @@ function onReset()
   state.truncated = false
   state.error = ""
   state.permission = nil
+  state.question = nil
   dirty = true
   render()
   api.post("/reset", {}, function(res)
@@ -322,6 +347,28 @@ local function reply(decision)
     -- el evento SSE se perdió.
     refresh_state()
   end)
+end
+
+local function answer_question(text)
+  local_error = ""
+  api.post("/ask", { text = text }, function(res)
+    if not res or not res.ok then
+      local_error = api.error_text(res) or "No se pudo responder la pregunta."
+      dirty = true
+      render()
+      return
+    end
+    refresh_state()
+  end)
+  render()
+end
+
+function onStaleYes()
+  answer_question("sí")
+end
+
+function onStaleNo()
+  answer_question("no")
 end
 
 function onAllowOnce()

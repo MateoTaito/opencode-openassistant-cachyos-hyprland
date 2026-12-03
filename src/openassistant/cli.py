@@ -17,6 +17,7 @@ from typing import Any
 
 from .config import CONFIG_PATH, RUNTIME_DIR, load_config
 from .memory import KINDS, MemoryStore
+from .notes import AmbiguousTask, NotesStore, TaskNotFound
 
 PLUGIN_ID = "mateotaito/openassistant"
 PLUGIN_DIR = Path.home() / ".local" / "share" / "noctalia" / "plugins" / "openassistant"
@@ -253,6 +254,82 @@ def cmd_memory(args: argparse.Namespace) -> int:
     return 2
 
 
+def cmd_notes(args: argparse.Namespace) -> int:
+    cfg = load_config()
+    store = NotesStore()
+    command = args.notes_command
+    if command == "path":
+        print(store.path)
+        return 0
+    if command == "add":
+        task = store.add_task(" ".join(args.text))
+        print(f"Anotada: {task.text} ({task.created.isoformat()})")
+        return 0
+    if command == "note":
+        note = store.add_note(" ".join(args.text))
+        print(f"Nota guardada: {note.text} ({note.created.isoformat()})")
+        return 0
+    if command in {"done", "delete"}:
+        query = " ".join(args.query)
+        try:
+            task = store.complete_task(query) if command == "done" else store.delete_task(query)
+        except TaskNotFound as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+        except AmbiguousTask as exc:
+            print(str(exc), file=sys.stderr)
+            for task in exc.matches:
+                print(f"  - {task.created.isoformat()} — {task.text}", file=sys.stderr)
+            return 2
+        verb = "Tachada" if command == "done" else "Borrada"
+        print(f"{verb}: {task.text}")
+        return 0
+    if command == "list":
+        pending = store.pending()
+        if not pending:
+            print("Sin tareas pendientes.")
+        else:
+            print("Pendientes:")
+            for task in pending:
+                days = store.age_days(task)
+                print(f"  - {task.created.isoformat()} — {task.text} (hace {days} días)")
+        if store.notes:
+            print("Notas:")
+            for note in sorted(store.notes, key=lambda item: item.created, reverse=True):
+                print(f"  - {note.created.isoformat()} — {note.text}")
+        if args.all:
+            done = store.done()
+            if done:
+                print("Hechas:")
+                for task in done:
+                    print(f"  - {task.created.isoformat()} — {task.text}")
+        return 0
+    if command == "stale":
+        days = args.days if args.days is not None else cfg.notes.stale_days
+        stale = store.stale_tasks(days)
+        if args.json:
+            print(json.dumps(
+                [
+                    {
+                        "text": task.text,
+                        "created": task.created.isoformat(),
+                        "age_days": store.age_days(task),
+                    }
+                    for task in stale
+                ],
+                ensure_ascii=False,
+                indent=2,
+            ))
+            return 0
+        if not stale:
+            print(f"Sin tareas de más de {days} días.")
+            return 0
+        for task in stale:
+            print(f"{task.created.isoformat()}	{store.age_days(task)} días	{task.text}")
+        return 0
+    return 2
+
+
 def cmd_render_agent(_: argparse.Namespace) -> int:
     cfg = load_config()
     if not AGENT_PATH.exists():
@@ -474,7 +551,7 @@ def cmd_doctor(_: argparse.Namespace) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="openassistant", description="OpenAssistant para CachyOS + Hyprland")
-    parser.add_argument("--version", action="version", version="openassistant 0.1.16")
+    parser.add_argument("--version", action="version", version="openassistant 0.1.17")
     sub = parser.add_subparsers(dest="command", required=True)
 
     p = sub.add_parser("status", help="Muestra el estado del daemon")
@@ -529,6 +606,24 @@ def build_parser() -> argparse.ArgumentParser:
     m.add_argument("--yes", action="store_true")
     m = memory_sub.add_parser("path", help="Muestra el archivo de memoria")
     p.set_defaults(func=cmd_memory)
+
+    p = sub.add_parser("notes", help="Gestiona tareas y notas personales")
+    notes_sub = p.add_subparsers(dest="notes_command", required=True)
+    n = notes_sub.add_parser("add", help="Anota una tarea pendiente")
+    n.add_argument("text", nargs="+")
+    n = notes_sub.add_parser("note", help="Guarda una nota libre")
+    n.add_argument("text", nargs="+")
+    n = notes_sub.add_parser("done", help="Marca una tarea como hecha")
+    n.add_argument("query", nargs="+")
+    n = notes_sub.add_parser("delete", help="Borra una tarea pendiente")
+    n.add_argument("query", nargs="+")
+    n = notes_sub.add_parser("list", help="Lista tareas y notas")
+    n.add_argument("--all", action="store_true", help="Incluye las tareas hechas")
+    n = notes_sub.add_parser("stale", help="Muestra tareas antiguas")
+    n.add_argument("--days", type=int, default=None)
+    n.add_argument("--json", action="store_true")
+    n = notes_sub.add_parser("path", help="Muestra el documento de notas")
+    p.set_defaults(func=cmd_notes)
 
     p = sub.add_parser("render-agent", help="Aplica modelo y steps de la config al agente")
     p.set_defaults(func=cmd_render_agent)

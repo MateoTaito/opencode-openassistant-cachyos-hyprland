@@ -94,6 +94,12 @@ class MemoryConfig:
 
 
 @dataclass(slots=True)
+class NotesConfig:
+    enabled: bool = True
+    stale_days: int = 3
+
+
+@dataclass(slots=True)
 class PrivacyConfig:
     log_prompts: bool = False
     keep_audio: bool = False
@@ -116,6 +122,7 @@ class Config:
     screen: ScreenConfig = field(default_factory=ScreenConfig)
     voice: VoiceConfig = field(default_factory=VoiceConfig)
     memory: MemoryConfig = field(default_factory=MemoryConfig)
+    notes: NotesConfig = field(default_factory=NotesConfig)
     privacy: PrivacyConfig = field(default_factory=PrivacyConfig)
     hotkeys: HotkeysConfig = field(default_factory=HotkeysConfig)
 
@@ -182,6 +189,7 @@ DEFAULTS: dict[str, Any] = {
         "max_entries": 200,
         "context_entries": 4,
     },
+    "notes": {"enabled": True, "stale_days": 3},
     "privacy": {"log_prompts": False, "keep_audio": False},
     "hotkeys": {
         "screen": "ALT+X",
@@ -207,6 +215,7 @@ def load_config(path: Path | None = None) -> Config:
         screen=ScreenConfig(**data["screen"]),
         voice=VoiceConfig(**data["voice"]),
         memory=MemoryConfig(**data["memory"]),
+        notes=NotesConfig(**data["notes"]),
         privacy=PrivacyConfig(**data["privacy"]),
         hotkeys=HotkeysConfig(**data["hotkeys"]),
     )
@@ -216,6 +225,8 @@ def load_config(path: Path | None = None) -> Config:
         raise ValueError("screen.capture must be 'all' or 'focused'")
     if not (0 <= cfg.screen.quality <= 100):
         raise ValueError("screen.quality must be 0..100")
+    if cfg.notes.stale_days < 1:
+        raise ValueError("notes.stale_days must be >= 1")
     return cfg
 
 

@@ -17,6 +17,7 @@ from aiohttp import web
 
 from .config import CONFIG_PATH, Config, RUNTIME_DIR, ensure_dirs, load_config
 from .memory import MemoryStore, extract_memories_from_messages, extract_paths_from_text, is_action_prompt
+from .notes import NotesStore, Task
 from .opencode import OpenCodeClient, OpenCodeError
 from .screenshot import capture_screen, cleanup_screenshots, prompt_with_context
 from .state import EventBus, State
@@ -89,6 +90,28 @@ def _file_ref(resources: list[str]) -> str:
     if remaining == 1:
         return f"{first} y un archivo más"
     return f"{first} y {remaining} archivos más"
+
+
+_YES_WORDS = {
+    "si", "claro", "dale", "permiso", "adelante", "vale", "ok", "yes",
+    "aprobar", "aprueba", "correcto",
+}
+_NO_WORDS = {
+    "no", "nunca", "rechaza", "rechazar", "cancela", "cancelar", "nel",
+    "stop", "negativo",
+}
+
+
+def yes_no_answer(
+    text: str,
+    extra_yes: set[str] | None = None,
+    extra_no: set[str] | None = None,
+) -> tuple[bool, bool]:
+    normalized = _strip_accents(text.lower())
+    words = set(re.findall(r"[a-z]+", normalized))
+    yes = bool(words & (_YES_WORDS | (extra_yes or set())))
+    no = bool(words & (_NO_WORDS | (extra_no or set())))
+    return yes, no
 
 
 def describe_permission(data: dict[str, Any]) -> str:
@@ -172,6 +195,10 @@ class Assistant:
         self._config_mtime = self._read_config_mtime()
         self.voice: VoiceEngine | None = None
         self.memory = MemoryStore(max_entries=cfg.memory.max_entries)
+        self.notes = NotesStore()
+        self._pending_stale: list[Task] = []
+        self._held_prompt: tuple[str, bool] | None = None
+        self._stale_checked_session = ""
 
     @staticmethod
     def _read_config_mtime() -> float:
@@ -316,8 +343,16 @@ class Assistant:
         text = text.strip()
         if not text:
             raise ValueError("empty prompt")
+        if self._pending_stale:
+            await self._answer_stale(text)
+            return
         if self._pending_permission is not None:
             raise RuntimeError("Hay un permiso pendiente; respóndelo antes de enviar otra consulta.")
+        if await self._maybe_hold_for_stale(text, allow_long):
+            return
+        await self._enqueue_prompt(text, allow_long)
+
+    async def _enqueue_prompt(self, text: str, allow_long: bool = False) -> None:
         try:
             self.queue.put_nowait((text, allow_long))
         except asyncio.QueueFull as exc:
@@ -325,6 +360,83 @@ class Assistant:
         self.state.queue_length = self.queue.qsize()
         await self._pause_mic_for_work()
         self._publish_state()
+
+    async def _maybe_hold_for_stale(self, text: str, allow_long: bool) -> bool:
+        if not self.cfg.notes.enabled:
+            return False
+        session = self.client.session_id
+        if not session or session == self._stale_checked_session:
+            return False
+        self._stale_checked_session = session
+        stale = self.notes.stale_tasks(self.cfg.notes.stale_days)
+        if not stale:
+            return False
+        self._pending_stale = stale
+        self._held_prompt = (text, allow_long)
+        question = self._stale_question(stale)
+        self.state.question = {
+            "kind": "stale",
+            "text": question,
+            "tasks": [task.text for task in stale],
+        }
+        self.state.error = ""
+        speak = bool(
+            self.state.voice_reply_enabled
+            and self.voice is not None
+            and self.voice.available
+        )
+        if speak:
+            await self._pause_mic_for_work()
+        self._publish_state()
+        if speak:
+            asyncio.create_task(self.voice.speak(question))
+        LOG.info("Pregunta por %s tarea(s) con más de %s días", len(stale), self.cfg.notes.stale_days)
+        return True
+
+    def _stale_question(self, tasks: list[Task]) -> str:
+        def label(task: Task) -> str:
+            text = task.text
+            return text if len(text) <= 80 else text[:77].rstrip() + "…"
+
+        if len(tasks) == 1:
+            days = self.notes.age_days(tasks[0])
+            return f"Tienes pendiente «{label(tasks[0])}» desde hace {days} días. ¿La borro?"
+        names = ", ".join(f"«{label(task)}»" for task in tasks[:3])
+        if len(tasks) > 3:
+            names += f" y {len(tasks) - 3} más"
+        return (
+            f"Tienes {len(tasks)} tareas con más de {self.cfg.notes.stale_days} días: "
+            f"{names}. ¿Las borro?"
+        )
+
+    async def _answer_stale(self, text: str) -> None:
+        yes, no = yes_no_answer(
+            text,
+            extra_yes={"borra", "borrala", "borralas", "elimina", "eliminala", "eliminalas", "quita", "quitala", "quitalas"},
+            extra_no={"deja", "dejala", "dejalas", "conserva", "conservala", "conservalas", "manten", "mantener"},
+        )
+        if not yes and not no:
+            if self.state.voice_reply_enabled and self.voice is not None and self.voice.available:
+                asyncio.create_task(self.voice.speak("Responde sí o no."))
+            return
+        tasks = list(self._pending_stale)
+        held = self._held_prompt
+        self._pending_stale = []
+        self._held_prompt = None
+        self.state.question = None
+        removed = self.notes.delete_tasks(tasks) if yes else 0
+        LOG.info("Tareas viejas %s: %s", "borradas" if yes else "conservadas", removed)
+        self._publish_state()
+        if held is not None:
+            await self._enqueue_prompt(*held)
+            return
+        message = "Tareas borradas." if yes and len(tasks) > 1 else (
+            "Tarea borrada." if yes else ("Las dejo." if len(tasks) > 1 else "La dejo.")
+        )
+        self.state.answer = message
+        self._publish_state()
+        if self.state.voice_reply_enabled and self.voice is not None and self.voice.available:
+            asyncio.create_task(self.voice.speak(message))
 
     async def _run_worker(self) -> None:
         while not self._stopping:
@@ -341,6 +453,7 @@ class Assistant:
             self.state.streaming = ""
             self.state.last_query = text
             self.state.permission = None
+            self.state.question = None
             self._pending_permission = None
             self._last_reject = False
             self._turn_started_ms = int(time.time() * 1000)
@@ -396,6 +509,7 @@ class Assistant:
         self.state.error = message
         self.state.busy = False
         self.state.streaming = ""
+        self.state.question = None
         speak_enabled = bool(
             speak
             and self.state.voice_reply_enabled
@@ -434,6 +548,7 @@ class Assistant:
         self.state.streaming = ""
         self.state.busy = False
         self.state.permission = None
+        self.state.question = None
         self._pending_permission = None
         speak = bool(
             short
@@ -581,7 +696,11 @@ class Assistant:
                 LOG.warning("No se pudo borrar la sesión anterior: %s", exc)
         self.client.session_id = ""
         self._pending_permission = None
+        self._pending_stale = []
+        self._held_prompt = None
+        self._stale_checked_session = ""
         self.state.permission = None
+        self.state.question = None
         await self.client.ensure_session()
         self.state.session_id = self.client.session_id
         LOG.info("Nueva sesión por cambio de modelo: %s", self.client.session_id)
@@ -675,6 +794,10 @@ class Assistant:
                 LOG.warning("No se pudo borrar la sesión anterior: %s", exc)
         self.client.session_id = ""
         self._pending_permission = None
+        self._pending_stale = []
+        self._held_prompt = None
+        self._stale_checked_session = ""
+        self.state.question = None
         self._last_reject = False
         self._streaming_message = ""
         self._mic_active_for_permission = False
@@ -717,11 +840,11 @@ class Assistant:
         self.state.last_transcript = text
         await self.bus.publish("transcript", {"text": text})
         self._publish_state()
+        if self._pending_stale:
+            await self._answer_stale(text)
+            return
         if self._pending_permission is not None:
-            normalized = _strip_accents(text.lower())
-            words = set(re.findall(r"[a-z]+", normalized))
-            yes = bool(words & {"si", "claro", "dale", "permiso", "adelante", "vale", "ok", "yes", "aprobar", "aprueba"})
-            no = bool(words & {"no", "nunca", "rechaza", "rechazar", "cancela", "cancelar", "nel", "stop"})
+            yes, no = yes_no_answer(text)
             if yes and not no:
                 try:
                     await self.reply_permission(str(self._pending_permission.get("id")), "once")
@@ -757,6 +880,11 @@ class Assistant:
         LOG.info("Interrupción solicitada")
         if self.voice is not None:
             await self.voice.stop_speaking()
+        if self._pending_stale:
+            self._pending_stale = []
+            self._held_prompt = None
+            self.state.question = None
+            self._publish_state()
         if self._pending_permission is not None:
             try:
                 await self.reply_permission(str(self._pending_permission.get("id")), "reject")

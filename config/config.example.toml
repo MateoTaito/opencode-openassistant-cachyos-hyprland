@@ -49,6 +49,12 @@ save_searches = true
 max_entries = 200
 context_entries = 4
 
+[notes]
+# Documento privado de tareas y notas: ~/.local/state/openassistant/notas.md
+enabled = true
+# Preguntar por tareas pendientes con más de estos días en el primer prompt.
+stale_days = 3
+
 [privacy]
 log_prompts = false
 keep_audio = false

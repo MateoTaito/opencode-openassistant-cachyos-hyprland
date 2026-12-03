@@ -23,6 +23,9 @@ Whisper y Piper se ejecutan **localmente**; el audio no sale del equipo.
 - Memoria: `~/.local/state/openassistant/memory.json` (0600). Guarda apps,
   rutas y consultas reutilizables, no el contenido de los archivos. Se puede
   borrar con `openassistant memory clear --yes`.
+- Notas y tareas: `~/.local/state/openassistant/notas.md` (0600). Es un
+  documento local con las tareas y notas que el usuario pide guardar; no se
+  sube al repositorio. Se puede editar o borrar como cualquier archivo.
 - Configuración: `~/.config/openassistant/config.toml`.
 - Sesión: `~/.local/state/openassistant/session.json`.
 

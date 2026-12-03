@@ -9,6 +9,7 @@ Contiene:
 - `steps: 24`, configurable con `assistant.steps` y `openassistant render-agent`.
 - El límite de dos líneas y la pregunta para explicaciones largas.
 - La regla de buscar en internet directamente cuando no sabe algo.
+- Las reglas para anotar, tachar y borrar tareas con `openassistant notes`.
 - El contexto del equipo: CachyOS, Hyprland 0.57 con Lua, Noctalia 5.6,
   monitores y Arctis Nova 7P.
 - Las reglas de permisos V2:

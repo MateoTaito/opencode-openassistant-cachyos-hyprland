@@ -148,6 +148,21 @@ El modo ejecutivo lo aplica el agente y el daemon refuerza el cierre: si la
 respuesta no es una pregunta, añade `Cambio.`. El TTS redacta rutas absolutas
 para no leerlas en voz alta.
 
+## Notas y tareas
+
+El documento privado vive en `~/.local/state/openassistant/notas.md` (0600). Es
+Markdown legible con tres secciones: `Pendientes`, `Hechas` y `Notas`. Cada
+tarea guarda su fecha de registro.
+
+- El agente usa `openassistant notes add|note|done|delete|list|stale`.
+- `done` mueve la tarea a `Hechas`; `delete` la elimina.
+- Al primer prompt de cada sesión, el daemon revisa las tareas pendientes con
+  más de `notes.stale_days` días (3 por defecto). Si hay alguna, retiene el
+  prompt, publica la pregunta en el panel, la lee por voz y espera un “sí” o
+  “no”. Después procesa el prompt retenido.
+- La pregunta se responde por voz o escribiendo “sí”/“no” en el panel.
+- `Alt+N` cancela la pregunta y descarta el prompt retenido.
+
 ## Seguridad
 
 - El bridge solo escucha en loopback y exige un token aleatorio por arranque.

@@ -160,6 +160,10 @@ save_searches = true
 max_entries = 200
 context_entries = 4
 
+[notes]
+enabled = true
+stale_days = 3
+
 [hotkeys]
 screen = "ALT+X"
 panel = "ALT+Z"
@@ -207,6 +211,8 @@ respuestas habladas están activas (`Alt+V`). Responde “sí” o “no”.
 - La memoria se guarda en `~/.local/state/openassistant/memory.json` (0600) y
   solo contiene referencias: apps, rutas y consultas. No guarda el contenido de
   los archivos. Puedes borrarla con `openassistant memory clear --yes`.
+- Las notas y tareas se guardan en `~/.local/state/openassistant/notas.md`
+  (0600). Es un documento local, no se sube al repo.
 - Si te molesta la escucha permanente, pon `enabled = false` en `[voice]` o usa
   `Alt+C`. La palabra clave “oye opee” se retiró por baja precisión; queda como
   trabajo futuro (ver abajo).
@@ -221,6 +227,22 @@ respuestas habladas están activas (`Alt+V`). Responde “sí” o “no”.
 
 La memoria automática solo se activa para prompts de acción y filtra temporales,
 credenciales y rutas sensibles. El usuario puede guardar o borrar manualmente.
+
+## Notas y tareas
+
+Documento privado: `~/.local/state/openassistant/notas.md` (0600).
+
+- `openassistant notes add "Comprar filtro"` anota una tarea con la fecha.
+- `openassistant notes note "Idea suelta"` guarda una nota libre.
+- `openassistant notes list` muestra pendientes y notas.
+- `openassistant notes done "filtro"` la mueve a “Hechas”.
+- `openassistant notes delete "filtro"` la borra.
+- `openassistant notes path` muestra la ruta del documento.
+
+El agente las gestiona con lenguaje natural: “anota que debo hacer X”,
+“termine la tarea X” o “tacha de la lista X”. Si hay tareas pendientes con más
+de `notes.stale_days` días (3 por defecto), en el primer prompt de cada sesión
+pregunta si quiere borrarlas.
 
 ## Arquitectura
 

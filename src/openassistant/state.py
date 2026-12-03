@@ -28,6 +28,7 @@ class State:
     last_transcript: str = ""
     queue_length: int = 0
     permission: dict[str, Any] | None = None
+    question: dict[str, Any] | None = None
     updated_at: float = field(default_factory=time.time)
 
     def touch(self) -> None:

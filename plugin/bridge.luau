@@ -57,12 +57,14 @@ local function handle_event(event)
     state.busy = false
     state.error = ""
     state.permission = nil
+    state.question = nil
     noctalia.state.set("oa", state)
   elseif kind == "permission" then
     local state = noctalia.state.get("oa") or {}
     state.permission = data
     state.busy = true
     state.error = ""
+    state.question = nil
     noctalia.state.set("oa", state)
   elseif kind == "permission_cleared" then
     local state = noctalia.state.get("oa") or {}
@@ -74,6 +76,7 @@ local function handle_event(event)
     state.busy = false
     state.streaming = ""
     state.permission = nil
+    state.question = nil
     noctalia.state.set("oa", state)
   elseif kind == "transcript" then
     patch({ last_transcript = data.text or "" })

@@ -189,6 +189,25 @@ Al pedir permiso de edición, la voz usa el nombre humano del archivo ("readme d
 proyecto 1"), nunca la ruta completa. El panel muestra la pregunta y la ruta como
 detalle. Los nombres sensibles (`.env`, `id_rsa`, secretos) quedan genéricos.
 
+### Notas y tareas
+
+- Documento: `~/.local/state/openassistant/notas.md` (0600).
+- Comandos:
+
+```bash
+openassistant notes add "Comprar filtro"
+openassistant notes note "Idea suelta"
+openassistant notes list
+openassistant notes done "filtro"
+openassistant notes delete "filtro"
+openassistant notes path
+```
+
+- `done` mueve a “Hechas”; `delete` borra.
+- Al primer prompt de cada sesión, el daemon pregunta por tareas con más de
+  `notes.stale_days` días (3 por defecto). La respuesta se da por voz o texto.
+- No metas secretos en las notas.
+
 ### Memoria y rutinas
 
 - Archivo: `~/.local/state/openassistant/memory.json` (0600).
