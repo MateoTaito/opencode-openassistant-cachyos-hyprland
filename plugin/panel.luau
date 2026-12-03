@@ -82,9 +82,15 @@ end
 
 local function render()
   dirty = false
-  local header = ui.row({ align = "center", gap = 8 }, {
+  local header = ui.row({ align = "center", gap = 6 }, {
     ui.label({ text = "OpenAssistant", fontSize = 16, fontWeight = "bold", color = "on_surface", flexGrow = 1 }),
     ui.label({ text = status_text(), fontSize = 12, color = "on_surface_variant" }),
+    ui.button({
+      glyph = state.voice_reply_enabled == false and "volume-off" or "volume",
+      tooltip = "Alt+V: respuestas habladas on/off",
+      onClick = "onToggleVoice",
+    }),
+    ui.button({ glyph = "refresh", tooltip = "Alt+B: reiniciar el contexto", onClick = "onReset" }),
     ui.button({ glyph = "x", onClick = "onClose" }),
   })
 
@@ -151,6 +157,35 @@ function onOpen(_context)
   sync(noctalia.state.get("oa"))
   dirty = true
   render()
+end
+
+function onToggleVoice()
+  api.post("/toggle-voice", {}, function(res)
+    if not res or not res.ok then
+      local_error = api.error_text(res) or "No se pudo cambiar la voz."
+      dirty = true
+      render()
+    end
+  end)
+end
+
+function onReset()
+  local_error = ""
+  state.answer = ""
+  state.full_answer = ""
+  state.streaming = ""
+  state.truncated = false
+  state.error = ""
+  state.permission = nil
+  dirty = true
+  render()
+  api.post("/reset", {}, function(res)
+    if not res or not res.ok then
+      local_error = api.error_text(res) or "No se pudo reiniciar el contexto."
+      dirty = true
+      render()
+    end
+  end)
 end
 
 function onClose()

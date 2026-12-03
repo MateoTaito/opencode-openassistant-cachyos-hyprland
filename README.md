@@ -49,6 +49,9 @@ Probado en:
 | `Alt+V` | Respuestas habladas on/off; sigue escuchando y responde solo en texto |
 | `Alt+B` | Reinicia el agente y borra el contexto de la conversación |
 
+El panel también incluye botones de volumen (voz/texto) y refresh (reiniciar
+contexto) equivalentes a `Alt+V` y `Alt+B`.
+
 Los atajos se generan en `~/.config/hypr/config/openassistant.lua` desde
 `~/.config/openassistant/config.toml` con:
 
