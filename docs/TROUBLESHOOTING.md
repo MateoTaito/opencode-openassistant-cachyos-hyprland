@@ -169,7 +169,7 @@ futuro.
 - El panel debe estar abierto para ver los botones; también se pregunta por voz.
 - Los comandos shell ya no piden permiso (salvo `sudo`, `su`, `doas`, `pkexec`
   y `run0`, que están bloqueados).
-- Las ediciones y las búsquedas web sí piden permiso.
+- Las ediciones sí piden permiso; las búsquedas web se hacen directamente.
 - Si rechazas, la operación se cancela y se muestra “Permiso rechazado”.
 
 ## La sesión de OpenCode se corrompe o quiero empezar de cero

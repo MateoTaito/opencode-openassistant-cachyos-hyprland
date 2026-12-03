@@ -43,7 +43,7 @@ Probado en:
   está activo.
 - Respuestas de **máximo 2 líneas**. Si hace falta más, el modelo pregunta
   primero si quieres la explicación larga.
-- Si la pregunta es ambigua, pregunta si quieres buscar en internet.
+- Si no sabe algo o necesita un dato actual, busca en internet directamente.
 - Antes de editar archivos o buscar en la web, OpenCode genera una solicitud de
   permiso que aparece en el panel y se pregunta por voz (sin leer rutas ni
   comandos completos).
@@ -188,7 +188,7 @@ El agente `openassistant` usa el sistema de permisos de OpenCode V2:
 - Cualquier comando shell: **permitido**, salvo `sudo`, `su`, `doas`,
   `pkexec` y `run0`, que están denegados.
 - Editar o escribir archivos con las herramientas de edición: **pregunta**.
-- `webfetch` y `websearch`: **pregunta**.
+- `webfetch` y `websearch`: **permitido**; busca directamente cuando no sepa algo.
 
 La confirmación aparece en el panel y también se pregunta por voz si las
 respuestas habladas están activas (`Alt+V`). Responde “sí” o “no”.

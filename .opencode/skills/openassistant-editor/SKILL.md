@@ -232,7 +232,7 @@ de conversación, no memoria.
    - una respuesta de máximo 2 líneas.
 
 Permisos actuales: `shell *` permitido salvo `sudo`, `su`, `doas`, `pkexec`,
-`run0`; `edit *` pregunta; `webfetch`/`websearch` preguntan; `subagent` y
+`run0`; `edit *` pregunta; `webfetch`/`websearch` permitidos; `subagent` y
 `question` denegados.
 
 ### Editar el plugin Noctalia

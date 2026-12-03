@@ -64,7 +64,7 @@ El agente declara una lista ordenada de reglas V2:
 - `edit *`: `ask`;
 - `shell *`: `allow`;
 - `sudo`, `su`, `doas`, `pkexec`, `run0`: `deny`;
-- `webfetch`/`websearch`: `ask`;
+- `webfetch`/`websearch`: `allow`;
 - `subagent` y `question`: `deny` (las preguntas se hacen en texto plano).
 
 Cuando una regla da `ask`, OpenCode emite `permission.asked` por SSE. El daemon
