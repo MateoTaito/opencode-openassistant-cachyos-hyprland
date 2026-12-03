@@ -63,8 +63,11 @@ fi
 if ! have noctalia; then
   warn "No detecté Noctalia; el plugin no se podrá habilitar automáticamente."
 fi
+if ! have opencode && [ -x "$HOME/.opencode/bin/opencode" ]; then
+  export PATH="$HOME/.opencode/bin:$PATH"
+fi
 if ! have opencode; then
-  die "Falta OpenCode en PATH. Instálalo y vuelve a ejecutar."
+  die "Falta OpenCode en PATH ni en ~/.opencode/bin. Instálalo y vuelve a ejecutar."
 fi
 
 if [ "$SKIP_PACKAGES" -eq 0 ] && have pacman; then

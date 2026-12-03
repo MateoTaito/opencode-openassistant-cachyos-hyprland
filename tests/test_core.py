@@ -1,9 +1,14 @@
+import os
 import struct
+import tempfile
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
 from openassistant.cli import update_agent_frontmatter
 from openassistant.config import load_config
 from openassistant.daemon import describe_permission, shorten
+from openassistant.opencode import OpenCodeClient
 from openassistant.voice import FRAME_BYTES, VoiceEngine, clean_for_speech
 
 
@@ -89,6 +94,21 @@ class AgentFrontmatterTests(unittest.TestCase):
         self.assertIn("steps: 24\n", updated)
         self.assertIn("\nHola\n", updated)
         self.assertNotIn("steps: 8", updated)
+
+
+class OpenCodeDiscoveryTests(unittest.TestCase):
+    def test_starts_stopped_service(self):
+        with tempfile.TemporaryDirectory() as directory:
+            fake = Path(directory) / "opencode"
+            fake.write_text(
+                "#!/bin/sh\n"
+                'if [ "$1" = "service" ] && [ "$2" = "status" ]; then echo stopped; exit 0; fi\n'
+                'if [ "$1" = "service" ] && [ "$2" = "start" ]; then echo http://127.0.0.1:59999; exit 0; fi\n'
+                "exit 1\n"
+            )
+            fake.chmod(0o755)
+            with patch.dict(os.environ, {"PATH": directory + ":" + os.environ.get("PATH", "")}):
+                self.assertEqual(OpenCodeClient._discover_url(), "http://127.0.0.1:59999")
 
 
 class ConfigTests(unittest.TestCase):

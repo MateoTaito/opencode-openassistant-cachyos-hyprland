@@ -4,7 +4,9 @@ import asyncio
 import json
 import os
 import re
+import shutil
 import subprocess
+import time
 from pathlib import Path
 from typing import Any, AsyncIterator
 
@@ -52,22 +54,52 @@ class OpenCodeClient:
         raise RuntimeError("No se encontró la contraseña del servicio OpenCode (~/.config/opencode/service.json)")
 
     @staticmethod
-    def _discover_url() -> str:
+    def _opencode_binary() -> str:
+        binary = shutil.which("opencode")
+        if binary:
+            return binary
+        fallback = Path.home() / ".opencode" / "bin" / "opencode"
+        if fallback.exists():
+            return str(fallback)
+        raise RuntimeError("No encuentro el binario 'opencode' en PATH ni en ~/.opencode/bin")
+
+    @classmethod
+    def _run_service_command(cls, subcommand: str, timeout: float = 30) -> str:
         try:
             result = subprocess.run(
-                ["opencode", "service", "status"],
+                [cls._opencode_binary(), "service", subcommand],
                 capture_output=True,
                 text=True,
-                timeout=10,
+                timeout=timeout,
                 check=False,
             )
         except (OSError, subprocess.TimeoutExpired) as exc:
-            raise RuntimeError("No se pudo ejecutar 'opencode service status'") from exc
-        output = (result.stdout or "") + "\n" + (result.stderr or "")
+            raise RuntimeError(f"No se pudo ejecutar 'opencode service {subcommand}'") from exc
+        return ((result.stdout or "") + "\n" + (result.stderr or "")).strip()
+
+    @classmethod
+    def _discover_url(cls) -> str:
+        output = cls._run_service_command("status", timeout=10)
         match = SERVICE_STATUS_RE.search(output)
-        if not match:
-            raise RuntimeError(f"No se pudo descubrir el servicio OpenCode: {output.strip()[:300]}")
-        return match.group(0).rstrip("/")
+        if match:
+            return match.group(0).rstrip("/")
+
+        # Al iniciar sesión el servicio interno de OpenCode suele estar parado.
+        # Lo arrancamos explícitamente en vez de depender de que el usuario abra
+        # una TUI. `opencode service start` es idempotente.
+        started = cls._run_service_command("start", timeout=45)
+        match = SERVICE_STATUS_RE.search(started)
+        if match:
+            return match.group(0).rstrip("/")
+        time.sleep(1)
+        output = cls._run_service_command("status", timeout=10)
+        match = SERVICE_STATUS_RE.search(output)
+        if match:
+            return match.group(0).rstrip("/")
+        raise RuntimeError(
+            "No se pudo iniciar el servicio OpenCode: "
+            + (started or output).strip()[:300]
+        )
 
     async def start(self) -> None:
         self.url = await asyncio.to_thread(self._discover_url)

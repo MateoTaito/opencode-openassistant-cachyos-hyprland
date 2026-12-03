@@ -9,7 +9,7 @@
 | Plugin Noctalia | `~/.local/share/noctalia/plugins/openassistant` | Dos puntos de estado y panel `Alt+Z` |
 | Agente OpenCode | `~/.config/opencode/agents/openassistant.md` | Prompt, modelo y permisos |
 | Binds Hyprland | `~/.config/hypr/config/openassistant.lua` | `Alt+X`, `Alt+Z`, `Alt+C`, `Alt+V`, `Alt+B` |
-| Servicio | `~/.config/systemd/user/openassistantd.service` | Arranque al iniciar sesión |
+| Servicio | `~/.config/systemd/user/openassistantd.service` | Arranque al iniciar sesión y `opencode service start` previo |
 
 ## Flujo de texto
 

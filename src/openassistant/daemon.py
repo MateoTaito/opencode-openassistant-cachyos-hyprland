@@ -8,6 +8,7 @@ import re
 import secrets
 import shlex
 import signal
+import sys
 import time
 from pathlib import Path
 from typing import Any
@@ -129,18 +130,27 @@ class Assistant:
 
     async def stop(self) -> None:
         self._stopping = True
+        # Primero cortamos el micrófono: es el proceso hijo que no debe quedar
+        # vivo si systemd termina el daemon.
+        if self.voice is not None:
+            LOG.info("Cerrando micrófono...")
+            try:
+                await asyncio.wait_for(self.voice.close(), timeout=4)
+            except (asyncio.TimeoutError, Exception):
+                LOG.warning("No se pudo cerrar la voz a tiempo")
         for task in (self._worker, self._events):
             if task is not None:
                 task.cancel()
         for task in (self._worker, self._events):
             if task is not None:
                 try:
-                    await task
-                except (asyncio.CancelledError, Exception):
+                    await asyncio.wait_for(task, timeout=1)
+                except (asyncio.CancelledError, asyncio.TimeoutError, Exception):
                     pass
-        if self.voice is not None:
-            await self.voice.close()
-        await self.client.close()
+        try:
+            await asyncio.wait_for(self.client.close(), timeout=3)
+        except (asyncio.TimeoutError, Exception):
+            LOG.warning("No se pudo cerrar el cliente OpenCode a tiempo")
         cleanup_screenshots(self.cfg)
         LOG.info("OpenAssistant detenido")
 
@@ -615,10 +625,26 @@ async def run() -> int:
     cfg = load_config()
     ensure_dirs()
     assistant = Assistant(cfg)
-    try:
-        await assistant.start()
-    except Exception as exc:
-        LOG.error("No se pudo iniciar el cliente de OpenCode: %s", exc)
+    started = False
+    for attempt in range(1, 61):
+        try:
+            await assistant.start()
+            started = True
+            break
+        except Exception as exc:
+            if attempt in (1, 5, 10, 30, 60):
+                LOG.warning(
+                    "OpenCode no disponible todavía (intento %d/60): %s",
+                    attempt,
+                    exc,
+                )
+            try:
+                await assistant.client.close()
+            except Exception:
+                pass
+            await asyncio.sleep(5)
+    if not started:
+        LOG.error("No se pudo iniciar el cliente de OpenCode después de 5 minutos")
         return 1
 
     token = secrets.token_urlsafe(32)
@@ -637,7 +663,6 @@ async def run() -> int:
             continue
     if site is None:
         LOG.error("No hay puerto libre para el bridge local")
-        await runner.cleanup()
         await assistant.stop()
         return 1
     url = f"http://{cfg.server.host}:{chosen_port}"
@@ -664,16 +689,33 @@ async def run() -> int:
             (RUNTIME_DIR / "bridge.json").unlink(missing_ok=True)
         except OSError:
             pass
-        await runner.cleanup()
+        # No esperamos a que los handlers SSE terminen: el proceso va a salir
+        # y bloquearse aquí era lo que hacía que systemd matara el daemon a los
+        # 20 s dejando vivo parec. Cerramos el micrófono y salimos.
         await assistant.stop()
+        # asyncio.run() espera a los hilos del executor de Whisper y puede
+        # quedarse colgado. El estado ya está cerrado: salimos explícitamente.
+        os._exit(0)
     return 0
 
 
 def main() -> int:
     try:
-        return asyncio.run(run())
+        code = asyncio.run(run())
     except KeyboardInterrupt:
-        return 130
+        code = 130
+    except Exception:
+        LOG.exception("Fallo fatal del daemon")
+        code = 1
+    # faster-whisper/ctranslate2 y aiohttp dejan hilos y recursos que a veces
+    # impiden que el proceso termine. El daemon ya cerró parec y la sesión, así
+    # que salimos de forma explícita para que systemd no tenga que matarnos.
+    try:
+        sys.stdout.flush()
+        sys.stderr.flush()
+    except Exception:
+        pass
+    os._exit(code)
 
 
 if __name__ == "__main__":

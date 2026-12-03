@@ -3,14 +3,21 @@ Description=OpenAssistant daemon (OpenCode + vision + local voice)
 PartOf=graphical-session.target
 After=graphical-session.target pipewire.service wireplumber.service
 Wants=pipewire.service wireplumber.service
+# No rendirse si OpenCode tarda en arrancar al iniciar sesión.
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple
+# `opencode service start` es idempotente y evita depender de abrir la TUI.
+ExecStartPre=-/usr/bin/env opencode service start
 ExecStart=%h/.local/share/openassistant/venv/bin/openassistantd
 Environment=PATH=%h/.local/bin:%h/.opencode/bin:/usr/local/bin:/usr/bin:/bin
 Environment=OPENASSISTANT_LOG_LEVEL=INFO
-Restart=on-failure
-RestartSec=3
+Restart=always
+RestartSec=5
+TimeoutStopSec=20
+# El servidor de OpenCode se lanza desde aquí; no lo mates al reiniciar el daemon.
+KillMode=process
 NoNewPrivileges=true
 PrivateTmp=false
 

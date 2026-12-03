@@ -115,8 +115,8 @@ openassistant ask --wait "Responde solo: instalación correcta"
 ## Arranque automático
 
 `openassistantd.service` está enlazado a `graphical-session.target`. Se inicia al
-entrar en la sesión gráfica y se reinicia si falla. El plugin se carga cuando
-arranca Noctalia.
+entrar en la sesión gráfica, ejecuta `opencode service start` antes del daemon y
+se reinicia si falla. El plugin se carga cuando arranca Noctalia.
 
 ## Otros equipos
 

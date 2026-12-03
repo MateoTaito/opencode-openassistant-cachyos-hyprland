@@ -17,7 +17,8 @@ Probado en:
 ## Qué hace
 
 - Mantiene una **sesión oculta de OpenCode** en `/home/mts` con
-  `deepseek-v4.1-flash#low`; no abre ninguna ventana.
+  `deepseek-v4.1-flash#low`; no abre ninguna ventana. El servicio arranca
+  OpenCode automáticamente al iniciar sesión (`opencode service start`).
 - Añade **dos círculos** en la barra de Noctalia, junto al grupo de rendimiento:
   - **Rojo**: captura de pantalla habilitada.
   - **Azul**: micrófono activo.

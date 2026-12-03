@@ -1,5 +1,20 @@
 # Problemas habituales
 
+## El daemon no arranca al iniciar sesión
+
+El daemon ejecuta `opencode service start` antes de arrancar y reintenta durante
+5 minutos si OpenCode tarda. Si aun así falla:
+
+```bash
+opencode service start
+systemctl --user restart openassistantd.service
+systemctl --user status openassistantd.service
+journalctl --user -u openassistantd.service -n 80 --no-pager
+```
+
+Si `opencode` no está en el `PATH` del servicio, revisa
+`Environment=PATH=...` en `~/.config/systemd/user/openassistantd.service`.
+
 ## El servicio no arranca
 
 ```bash

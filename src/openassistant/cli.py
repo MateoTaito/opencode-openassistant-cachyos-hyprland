@@ -295,13 +295,14 @@ def cmd_doctor(_: argparse.Namespace) -> int:
         _check("Noctalia", False, "noctalia no está en PATH")
         fail()
 
-    if shutil.which("opencode"):
-        result = _run(["opencode", "--version"])
+    opencode_bin = shutil.which("opencode") or str(Path.home() / ".opencode" / "bin" / "opencode")
+    if Path(opencode_bin).exists():
+        result = _run([opencode_bin, "--version"])
         _check("OpenCode", result.returncode == 0, (result.stdout or "").strip())
         if result.returncode != 0:
             fail()
     else:
-        _check("OpenCode", False, "opencode no está en PATH")
+        _check("OpenCode", False, "opencode no está en PATH ni en ~/.opencode/bin")
         fail()
 
     try:
@@ -430,7 +431,7 @@ def cmd_doctor(_: argparse.Namespace) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="openassistant", description="OpenAssistant para CachyOS + Hyprland")
-    parser.add_argument("--version", action="version", version="openassistant 0.1.6")
+    parser.add_argument("--version", action="version", version="openassistant 0.1.7")
     sub = parser.add_subparsers(dest="command", required=True)
 
     p = sub.add_parser("status", help="Muestra el estado del daemon")
