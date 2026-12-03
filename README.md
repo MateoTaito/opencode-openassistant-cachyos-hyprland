@@ -248,6 +248,8 @@ Plugin Noctalia (Luau): puntos rojo/azul, spinner + panel Alt+Z
 
 Más detalle en [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
+Ideas y posibles implementaciones pendientes en [docs/IDEAS.md](docs/IDEAS.md).
+
 ## Diagnóstico
 
 ```bash
