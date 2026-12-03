@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "openassistant-cachyos"
-version = "0.1.13"
+version = "0.1.14"
 description = "Always-on OpenCode voice/vision assistant for CachyOS + Hyprland + Noctalia"
 readme = "README.md"
 requires-python = ">=3.12"

@@ -15,7 +15,7 @@ from typing import Any
 
 from aiohttp import web
 
-from .config import Config, RUNTIME_DIR, ensure_dirs, load_config
+from .config import CONFIG_PATH, Config, RUNTIME_DIR, ensure_dirs, load_config
 from .memory import MemoryStore, extract_memories_from_messages, extract_paths_from_text, is_action_prompt
 from .opencode import OpenCodeClient, OpenCodeError
 from .screenshot import capture_screen, cleanup_screenshots, prompt_with_context
@@ -40,14 +40,65 @@ def shorten(text: str, max_lines: int, max_chars: int, allow_long: bool = False)
     return short, full, truncated
 
 
+_SENSITIVE_NAME_RE = re.compile(
+    r"(^\.|secret|secreto|token|password|contrase|passwd|credential|credencial|id_rsa|id_ed25519|api[_-]?key)",
+    re.I,
+)
+_GENERIC_DIRS = {
+    "home", "tmp", "var", "usr", "etc", "opt", "mnt", "media", "run", "srv", "root",
+    "documentos", "documents", "descargas", "downloads", "escritorio", "desktop",
+    "proyectos", "projects", "repos", "src", "app", "apps", "code", "config",
+    "configuracion", "configuración",
+}
+
+
+def _human_words(value: str) -> str:
+    text = re.sub(r"[_.\-]+", " ", value)
+    text = re.sub(r"(?<=[a-záéíóúñ])(?=[A-ZÁÉÍÓÚÑ])", " ", text)
+    return re.sub(r"\s+", " ", text).strip().lower()
+
+
+def _human_file_ref(path: str) -> str:
+    """Nombre reconocible para voz, sin revelar la ruta completa."""
+    candidate = Path(path).expanduser()
+    name = candidate.name
+    if not name or _SENSITIVE_NAME_RE.search(name):
+        return "un archivo"
+    label = _human_words(candidate.stem or candidate.name) or "archivo"
+    parent_name = candidate.parent.name
+    if (
+        candidate.parent == Path.home()
+        or parent_name.lower() in _GENERIC_DIRS
+        or _SENSITIVE_NAME_RE.search(parent_name)
+    ):
+        return f"el archivo {label}"
+    parent = _human_words(parent_name)
+    if not parent:
+        return f"el archivo {label}"
+    connector = "del" if not parent.endswith("a") else "de la"
+    return f"el archivo {label} {connector} {parent}"
+
+
+def _file_ref(resources: list[str]) -> str:
+    if not resources:
+        return "un archivo"
+    first = _human_file_ref(resources[0])
+    remaining = len(resources) - 1
+    if remaining <= 0:
+        return first
+    if remaining == 1:
+        return f"{first} y un archivo más"
+    return f"{first} y {remaining} archivos más"
+
+
 def describe_permission(data: dict[str, Any]) -> str:
-    """Human description for TTS; never speak full paths or shell commands."""
+    """Frase humana para voz; nunca lee rutas completas ni comandos."""
     action = str(data.get("action") or "")
     resources = [str(item) for item in (data.get("resources") or [])]
     if action == "edit":
-        return "modificar un archivo"
+        return f"editar {_file_ref(resources)}"
     if action == "read":
-        return "leer un archivo"
+        return f"leer {_file_ref(resources)}"
     if action == "webfetch":
         return "consultar una página web"
     if action == "websearch":
@@ -89,6 +140,10 @@ def describe_permission(data: dict[str, Any]) -> str:
     return "ejecutar un comando"
 
 
+def permission_question(data: dict[str, Any]) -> str:
+    return f"¿Puedo {describe_permission(data)}?"
+
+
 class Assistant:
     def __init__(self, cfg: Config) -> None:
         self.cfg = cfg
@@ -114,13 +169,61 @@ class Assistant:
         self._prompt_tasks: set[asyncio.Task[None]] = set()
         self._turn_started_ms = 0
         self._turn_prompt = ""
+        self._config_mtime = self._read_config_mtime()
         self.voice: VoiceEngine | None = None
         self.memory = MemoryStore(max_entries=cfg.memory.max_entries)
+
+    @staticmethod
+    def _read_config_mtime() -> float:
+        try:
+            return CONFIG_PATH.stat().st_mtime
+        except OSError:
+            return 0.0
+
+    async def _reload_config_if_needed(self, during_turn: bool = False) -> None:
+        """Aplica cambios de config.toml sin reiniciar el servicio.
+
+        El modelo de una sesión de OpenCode no se puede cambiar en caliente, así
+        que si cambia se recrea la sesión (se pierde el contexto, como Alt+B).
+        `during_turn` lo usa el worker: no puede llamar a reset_session porque se
+        cancelaría a sí mismo.
+        """
+        mtime = self._read_config_mtime()
+        if mtime <= 0 or mtime == self._config_mtime:
+            return
+        if not during_turn and (self.state.busy or self.state.working):
+            # Se aplicará en la siguiente consulta, cuando el turno actual acabe.
+            return
+        try:
+            new_cfg = load_config()
+            new_model = new_cfg.model
+        except Exception as exc:
+            LOG.exception("Configuración inválida; se mantiene la anterior")
+            self.state.error = f"Configuración inválida: {exc}"
+            self._publish_state()
+            self._config_mtime = mtime
+            return
+        old_model = self.cfg.model
+        self.cfg = new_cfg
+        self.state.model = new_cfg.assistant.model
+        self._config_mtime = mtime
+        if new_model != old_model:
+            LOG.info("Modelo cambiado a %s; reiniciando sesión", new_cfg.assistant.model)
+            if during_turn:
+                await self._recreate_session_for_model()
+            else:
+                await self.reset_session()
+                self.state.error = "Modelo actualizado; contexto reiniciado."
+                self._publish_state()
+        else:
+            LOG.info("Configuración recargada")
+
 
     async def start(self) -> None:
         await self.client.start()
         self.state.session_id = self.client.session_id
         self.state.opencode_online = True
+        await self._reject_stale_permissions()
         if self.cfg.voice.enabled:
             self.voice = VoiceEngine(self.cfg, self._on_transcript, self._on_tts)
             await self.voice.start()
@@ -213,6 +316,8 @@ class Assistant:
         text = text.strip()
         if not text:
             raise ValueError("empty prompt")
+        if self._pending_permission is not None:
+            raise RuntimeError("Hay un permiso pendiente; respóndelo antes de enviar otra consulta.")
         try:
             self.queue.put_nowait((text, allow_long))
         except asyncio.QueueFull as exc:
@@ -243,6 +348,7 @@ class Assistant:
             self._publish_state()
             screenshot: Path | None = None
             try:
+                await self._reload_config_if_needed(during_turn=True)
                 await self.client.ensure_session()
                 self.state.session_id = self.client.session_id
                 if self.state.screen_enabled:
@@ -428,6 +534,8 @@ class Assistant:
             else:
                 await self._fail("Consulta interrumpida.")
         elif etype == "permission.asked":
+            data = dict(data)
+            data["question"] = permission_question(data)
             self._pending_permission = data
             self.state.permission = data
             self.state.busy = True
@@ -435,7 +543,7 @@ class Assistant:
             await self.bus.publish("permission", data)
             self._publish_state()
             if self.state.voice_reply_enabled and self.voice is not None and self.voice.available:
-                prompt = f"Permiso para {describe_permission(data)}. ¿Sí o no?"
+                prompt = permission_question(data)
                 LOG.info("Permiso hablado: %s", prompt)
                 asyncio.create_task(self.voice.speak(prompt))
         elif etype == "permission.replied":
@@ -449,11 +557,54 @@ class Assistant:
         if self._pending_permission is None or self._pending_permission.get("id") != request_id:
             raise ValueError("La solicitud de permiso ya no está pendiente")
         self._last_reject = decision == "reject"
-        await self.client.permission_reply(request_id, decision)
+        try:
+            await self.client.permission_reply(request_id, decision)
+        except OpenCodeError as exc:
+            # Si OpenCode ya no conoce la solicitud (sesión reiniciada, timeout),
+            # limpiamos igualmente el estado local para no dejar el popup pegado.
+            if exc.status not in {404, 409}:
+                raise
+            LOG.info("El permiso %s ya no existía en OpenCode", request_id)
         self._pending_permission = None
         self.state.permission = None
+        await self._disable_mic_for_permission()
         await self.bus.publish("permission_cleared", {"id": request_id})
         self._publish_state()
+        await self._resume_mic_if_idle()
+
+    async def _recreate_session_for_model(self) -> None:
+        old_session = self.client.session_id
+        if old_session:
+            try:
+                await self.client.request("DELETE", f"/api/session/{old_session}", timeout=20)
+            except Exception as exc:
+                LOG.warning("No se pudo borrar la sesión anterior: %s", exc)
+        self.client.session_id = ""
+        self._pending_permission = None
+        self.state.permission = None
+        await self.client.ensure_session()
+        self.state.session_id = self.client.session_id
+        LOG.info("Nueva sesión por cambio de modelo: %s", self.client.session_id)
+
+    async def _reject_stale_permissions(self) -> None:
+        """Rechaza permisos huérfanos de una ejecución anterior.
+
+        Si el daemon se reinició mientras había un permiso pendiente, OpenCode
+        se queda esperando para siempre y los siguientes prompts no avanzan.
+        """
+        try:
+            pending = await self.client.pending_permissions()
+        except Exception:
+            return
+        for item in pending:
+            request_id = str(item.get("id") or "")
+            if not request_id:
+                continue
+            try:
+                await self.client.permission_reply(request_id, "reject")
+                LOG.info("Permiso huérfano rechazado: %s", request_id)
+            except Exception:
+                LOG.warning("No se pudo rechazar el permiso huérfano %s", request_id)
 
     async def toggle_screen(self) -> bool:
         self.state.screen_enabled = not self.state.screen_enabled

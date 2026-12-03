@@ -185,6 +185,10 @@ openassistant speak "Prueba de voz"
 El micrófono se pausa durante el trabajo y se reanuda al terminar. Los permisos
 pendientes reactivan el micrófono temporalmente para responder “sí” o “no”.
 
+Al pedir permiso de edición, la voz usa el nombre humano del archivo ("readme del
+proyecto 1"), nunca la ruta completa. El panel muestra la pregunta y la ruta como
+detalle. Los nombres sensibles (`.env`, `id_rsa`, secretos) quedan genéricos.
+
 ### Memoria y rutinas
 
 - Archivo: `~/.local/state/openassistant/memory.json` (0600).

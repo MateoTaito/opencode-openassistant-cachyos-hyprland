@@ -50,8 +50,15 @@ local function answer_text()
   if state.permission then
     local permission = state.permission
     local resources = permission.resources or {}
-    local action = tostring(permission.action or "acción")
     local detail = table.concat(resources, "\n")
+    local question = tostring(permission.question or "")
+    if question ~= "" then
+      if detail ~= "" then
+        return question .. "\n" .. detail
+      end
+      return question
+    end
+    local action = tostring(permission.action or "acción")
     if detail == "" then
       detail = tostring(permission.message or "El modelo necesita tu permiso.")
     end
@@ -145,8 +152,36 @@ end
 
 local function sync(next_state)
   if type(next_state) == "table" then
-    state = next_state
+    -- Copia local: el panel no debe mutar la tabla compartida sin avisar.
+    local copy = {}
+    for key, value in pairs(next_state) do
+      copy[key] = value
+    end
+    state = copy
   end
+end
+
+local function refresh_state()
+  api.get("/state", function(res)
+    if not res or not res.ok then
+      return
+    end
+    local body = res.body
+    if type(body) == "string" and body ~= "" then
+      local ok, decoded = pcall(noctalia.json.decode, body)
+      if ok then
+        body = decoded
+      end
+    end
+    if type(body) == "table" then
+      local snapshot = body.data or body
+      if type(snapshot) == "table" then
+        snapshot.online = true
+        sync(snapshot)
+        dirty = true
+      end
+    end
+  end)
 end
 
 noctalia.state.watch("oa", function(next_state)
@@ -158,6 +193,7 @@ function onOpen(_context)
   open_count = open_count + 1
   local_error = ""
   sync(noctalia.state.get("oa"))
+  refresh_state()
   dirty = true
   render()
 end
@@ -251,7 +287,11 @@ local function reply(decision)
       local_error = api.error_text(res) or "No se pudo responder el permiso."
       dirty = true
       render()
+      return
     end
+    -- El daemon ya limpió el permiso; refrescar evita que quede el popup si
+    -- el evento SSE se perdió.
+    refresh_state()
   end)
 end
 

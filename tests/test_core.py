@@ -3,18 +3,18 @@ import struct
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from openassistant.cli import update_agent_frontmatter
-from openassistant.config import load_config
-from openassistant.daemon import describe_permission, shorten
+from openassistant.config import Config, load_config
+from openassistant.daemon import Assistant, describe_permission, permission_question, shorten
 from openassistant.memory import (
     MemoryStore,
     extract_memories_from_messages,
     extract_paths_from_text,
     is_action_prompt,
 )
-from openassistant.opencode import OpenCodeClient
+from openassistant.opencode import OpenCodeClient, OpenCodeError
 from openassistant.voice import FRAME_BYTES, VoiceEngine, clean_for_speech
 
 
@@ -78,8 +78,21 @@ class VadTests(unittest.TestCase):
 
 
 class PermissionDescriptionTests(unittest.TestCase):
-    def test_edit_has_no_path(self):
-        self.assertEqual(describe_permission({"action": "edit", "resources": ["/home/mts/secreto.txt"]}), "modificar un archivo")
+    def test_edit_names_the_file_in_human_terms(self):
+        description = describe_permission(
+            {"action": "edit", "resources": ["/home/mts/Proyectos/Proyecto_1/README.md"]}
+        )
+        self.assertEqual(description, "editar el archivo readme del proyecto 1")
+        self.assertNotIn("/home/", description)
+
+    def test_edit_question(self):
+        question = permission_question(
+            {"action": "edit", "resources": ["/home/mts/Proyectos/Proyecto_1/README.md"]}
+        )
+        self.assertEqual(question, "¿Puedo editar el archivo readme del proyecto 1?")
+
+    def test_sensitive_file_stays_generic(self):
+        self.assertEqual(describe_permission({"action": "edit", "resources": ["/home/mts/secreto.txt"]}), "editar un archivo")
 
     def test_open_folder(self):
         self.assertEqual(
@@ -141,6 +154,43 @@ class MemoryTests(unittest.TestCase):
         path = Path(__file__).resolve()
         found = extract_paths_from_text(f"El archivo está en {path}.")
         self.assertTrue(any(value == str(path) for _kind, value, _label in found))
+
+
+class PermissionTests(unittest.IsolatedAsyncioTestCase):
+    async def test_pending_permission_blocks_new_questions(self):
+        assistant = Assistant(Config())
+        assistant._config_mtime = assistant._read_config_mtime()
+        assistant._pending_permission = {"id": "perm_1"}
+        with self.assertRaises(RuntimeError):
+            await assistant.ask("otra pregunta")
+
+    async def test_model_change_resets_session(self):
+        assistant = Assistant(Config())
+        assistant._config_mtime = 1.0
+        new_cfg = Config()
+        new_cfg.assistant.model = "opencode-go/hy4-flash#none"
+        assistant.reset_session = AsyncMock(return_value="ses_new")  # type: ignore[method-assign]
+        with (
+            patch("openassistant.daemon.CONFIG_PATH") as config_path,
+            patch("openassistant.daemon.load_config", return_value=new_cfg),
+        ):
+            config_path.stat.return_value.st_mtime = 2.0
+            await assistant._reload_config_if_needed()
+        assistant.reset_session.assert_awaited_once()
+        self.assertEqual(assistant.state.model, "opencode-go/hy4-flash#none")
+
+    async def test_permission_already_gone_clears_local_state(self):
+        assistant = Assistant(Config())
+        assistant._pending_permission = {"id": "perm_1"}
+        assistant.state.permission = {"id": "perm_1"}
+
+        async def gone(*_args, **_kwargs):
+            raise OpenCodeError(404, "permission not found")
+
+        assistant.client.permission_reply = gone  # type: ignore[method-assign]
+        await assistant.reply_permission("perm_1", "once")
+        self.assertIsNone(assistant.state.permission)
+        self.assertIsNone(assistant._pending_permission)
 
 
 class OpenCodeDiscoveryTests(unittest.TestCase):

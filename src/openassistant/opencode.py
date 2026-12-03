@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import re
 import shutil
@@ -15,6 +16,7 @@ import aiohttp
 from .config import STATE_DIR
 
 SERVICE_STATUS_RE = re.compile(r"https?://[^\s]+")
+LOG = logging.getLogger("openassistant.opencode")
 
 
 class OpenCodeError(RuntimeError):
@@ -151,12 +153,35 @@ class OpenCodeClient:
     async def ensure_session(self) -> str:
         if self.session_id:
             try:
-                await self.request("GET", f"/api/session/{self.session_id}", timeout=15)
-                try:
-                    await self.request("PATCH", f"/api/session/{self.session_id}", {"archived": True}, timeout=15)
-                except Exception:
-                    pass
-                return self.session_id
+                response = await self.request("GET", f"/api/session/{self.session_id}", timeout=15)
+                data = response.get("data", response) if isinstance(response, dict) else response
+                current = data.get("model") if isinstance(data, dict) else None
+                same_model = (
+                    isinstance(current, dict)
+                    and current.get("providerID") == self.provider_id
+                    and current.get("id") == self.model_id
+                    and (current.get("variant") or None) == (self.variant or None)
+                )
+                if not same_model:
+                    # El modelo de una sesión no se puede cambiar en caliente.
+                    # Si la config cambió, se descarta la sesión anterior.
+                    LOG.info(
+                        "La sesión %s usa otro modelo (%s); se crea una nueva",
+                        self.session_id,
+                        current,
+                    )
+                    old_session = self.session_id
+                    self.session_id = ""
+                    try:
+                        await self.request("DELETE", f"/api/session/{old_session}", timeout=20)
+                    except Exception:
+                        pass
+                else:
+                    try:
+                        await self.request("PATCH", f"/api/session/{self.session_id}", {"archived": True}, timeout=15)
+                    except Exception:
+                        pass
+                    return self.session_id
             except OpenCodeError as exc:
                 if exc.status != 404:
                     raise

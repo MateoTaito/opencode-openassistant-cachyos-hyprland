@@ -29,7 +29,19 @@ local function handle_event(event)
   local kind = event.type
   local data = event.data or {}
   if kind == "state" then
-    patch(data)
+    -- El snapshot del daemon es la fuente de verdad. Se reemplaza entero para
+    -- que los campos null (permission, answer, error...) desaparezcan; `patch`
+    -- no puede borrarlos porque pairs() ignora los valores nil.
+    local previous = noctalia.state.get("oa")
+    local snapshot = {}
+    for key, value in pairs(data) do
+      snapshot[key] = value
+    end
+    snapshot.online = true
+    if type(previous) == "table" then
+      snapshot.last_transcript = snapshot.last_transcript or previous.last_transcript
+    end
+    noctalia.state.set("oa", snapshot)
   elseif kind == "answer_delta" then
     local state = noctalia.state.get("oa") or {}
     state.streaming = (state.streaming or "") .. (data.text or "")
@@ -37,21 +49,32 @@ local function handle_event(event)
     state.error = ""
     noctalia.state.set("oa", state)
   elseif kind == "answer_done" then
-    patch({
-      answer = data.text or "",
-      full_answer = data.full or data.text or "",
-      truncated = data.truncated == true,
-      streaming = "",
-      busy = false,
-      error = "",
-      permission = nil,
-    })
+    local state = noctalia.state.get("oa") or {}
+    state.answer = data.text or ""
+    state.full_answer = data.full or data.text or ""
+    state.truncated = data.truncated == true
+    state.streaming = ""
+    state.busy = false
+    state.error = ""
+    state.permission = nil
+    noctalia.state.set("oa", state)
   elseif kind == "permission" then
-    patch({ permission = data, busy = true })
+    local state = noctalia.state.get("oa") or {}
+    state.permission = data
+    state.busy = true
+    state.error = ""
+    noctalia.state.set("oa", state)
   elseif kind == "permission_cleared" then
-    patch({ permission = nil })
+    local state = noctalia.state.get("oa") or {}
+    state.permission = nil
+    noctalia.state.set("oa", state)
   elseif kind == "error" then
-    patch({ error = data.message or "Error", busy = false, streaming = "" })
+    local state = noctalia.state.get("oa") or {}
+    state.error = data.message or "Error"
+    state.busy = false
+    state.streaming = ""
+    state.permission = nil
+    noctalia.state.set("oa", state)
   elseif kind == "transcript" then
     patch({ last_transcript = data.text or "" })
   elseif kind == "tts" then

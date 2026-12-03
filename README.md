@@ -35,6 +35,8 @@ Probado en:
   reutilizables. Antes de buscar de nuevo, usa la memoria.
 - Modo ejecutivo: para una orden responde solo el resultado, sin narración ni
   ofertas; cierra con **“Cambio.”**.
+- Al pedir permiso para editar, dice el nombre humano del archivo ("el archivo
+  readme del proyecto 1"), nunca la ruta completa.
 - Con el micrófono activo, la voz se transcribe y se envía como prompt; la
   respuesta se muestra y se lee en voz alta (o solo en texto con `Alt+V`).
 - Adjunta una captura actual de la pantalla a cada consulta cuando el punto rojo

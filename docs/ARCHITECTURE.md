@@ -70,6 +70,11 @@ El agente declara una lista ordenada de reglas V2:
 Cuando una regla da `ask`, OpenCode emite `permission.asked` por SSE. El daemon
 lo publica al panel, lo lee por voz y responde con:
 
+La pregunta de voz usa el nombre humano del archivo ("¿Puedo editar el archivo
+readme del proyecto 1?") y nunca lee la ruta completa; el panel conserva la ruta
+como detalle. Los nombres sensibles (`.env`, `id_rsa`, secretos) se mantienen
+genéricos.
+
 - `once` → permitir esta vez;
 - `always` → permitir y guardar el patrón propuesto;
 - `reject` → rechazar y detener la operación.
