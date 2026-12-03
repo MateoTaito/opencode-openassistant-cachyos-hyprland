@@ -6,6 +6,7 @@ local api = require("./lib/api.luau")
 local state = {}
 local dirty = true
 local open_count = 0
+local input_generation = 0
 local draft = ""
 local local_error = ""
 
@@ -100,7 +101,7 @@ local function render()
 
   table.insert(body, ui.row({ gap = 8, align = "center" }, {
     ui.input({
-      key = "query-" .. tostring(open_count),
+      key = "query-" .. tostring(open_count) .. "-" .. tostring(input_generation),
       value = draft,
       placeholder = state.permission and "Responde el permiso arriba" or "Pregunta rápida…",
       focus = true,
@@ -160,6 +161,7 @@ function onSubmit(value)
     return
   end
   draft = ""
+  input_generation = input_generation + 1
   local_error = ""
   state.busy = true
   state.answer = ""

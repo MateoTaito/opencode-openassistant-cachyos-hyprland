@@ -117,6 +117,9 @@ fi
 
 backup "$AGENT_FILE"
 cp "$REPO_DIR/agent/openassistant.md" "$AGENT_FILE"
+if have opencode; then
+  opencode reload >/dev/null 2>&1 || true
+fi
 info "Agente instalado en $AGENT_FILE"
 
 if have noctalia; then
@@ -185,9 +188,13 @@ systemctl --user restart openassistantd.service
 if [ "$SKIP_VOICE" -eq 0 ]; then
   info "Preparando voz local (Whisper + Piper)"
   "$BIN_DIR/openassistant" setup-voice || warn "La voz no quedó lista; revisa 'openassistant doctor'."
+  systemctl --user restart openassistantd.service
 fi
 
-sleep 2
+for _ in $(seq 1 30); do
+  "$BIN_DIR/openassistant" status >/dev/null 2>&1 && break
+  sleep 1
+done
 info "Comprobación final"
 "$BIN_DIR/openassistant" doctor || true
 

@@ -277,7 +277,11 @@ def cmd_doctor(_: argparse.Namespace) -> int:
             else:
                 warn()
 
-    cfg_for_paths = load_config()
+    try:
+        cfg_for_paths = load_config()
+        tts_voice = cfg_for_paths.voice.tts_voice
+    except Exception:
+        tts_voice = "es_ES-davefx-medium"
     piper_bin = Path(sys.executable).with_name("piper")
     if piper_bin.exists():
         _check("Piper", True, str(piper_bin))
@@ -289,7 +293,7 @@ def cmd_doctor(_: argparse.Namespace) -> int:
     else:
         _check("faster-whisper", False, "no instalado en el venv", warn=True)
         warn()
-    piper_model = Path.home() / ".local" / "share" / "openassistant" / "models" / "piper" / f"{cfg_for_paths.voice.tts_voice}.onnx"
+    piper_model = Path.home() / ".local" / "share" / "openassistant" / "models" / "piper" / f"{tts_voice}.onnx"
     if piper_model.exists():
         _check("Modelo Piper", True, str(piper_model))
     else:
@@ -356,7 +360,7 @@ def cmd_doctor(_: argparse.Namespace) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="openassistant", description="OpenAssistant para CachyOS + Hyprland")
-    parser.add_argument("--version", action="version", version="openassistant 0.1.0")
+    parser.add_argument("--version", action="version", version="openassistant 0.1.1")
     sub = parser.add_subparsers(dest="command", required=True)
 
     p = sub.add_parser("status", help="Muestra el estado del daemon")

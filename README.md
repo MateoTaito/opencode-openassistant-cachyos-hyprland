@@ -145,8 +145,8 @@ El agente `openassistant` usa el sistema de permisos de OpenCode V2:
 
 - Lectura de archivos y comandos de solo lectura habituales: permitidos.
 - Abrir apps instaladas con `openassistant-launch`: permitido.
-- Control de ventanas, volumen, media y teclado (`wtype`): permitido.
-- Editar o escribir archivos: **pregunta**.
+- Control de ventanas, volumen y media: permitido.
+- Escribir texto con `wtype` o editar/escribir archivos: **pregunta**.
 - Cualquier shell no listado (incluidos `rm`, `mv`, `sed -i`): **pregunta**.
 - `webfetch` y `websearch`: **pregunta**.
 - `sudo`, `su`, `mkfs`, `dd`, apagado y reinicio: **denegados**.

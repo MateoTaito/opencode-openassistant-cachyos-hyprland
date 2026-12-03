@@ -1,6 +1,6 @@
 id = "mateotaito/openassistant"
 name = "OpenAssistant"
-version = "0.1.0"
+version = "0.1.1"
 plugin_api = 56
 author = "MateoTaito"
 license = "MIT"
