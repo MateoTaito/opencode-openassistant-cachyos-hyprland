@@ -102,7 +102,9 @@ rm ~/.local/state/openassistant/session.json
 systemctl --user start openassistantd
 ```
 
-Se creará una sesión nueva al arrancar.
+Se creará una sesión nueva al arrancar. La sesión se archiva para no ensuciar la
+lista normal de OpenCode; si quieres verla, usa el ID de `openassistant status` y
+restáurala con `opencode api patch /api/session/<id> --data '{"archived":false}'`.
 
 ## Logs útiles
 

@@ -38,6 +38,8 @@ bucle de eco. Al terminar, vuelve a escuchar.
   `directory: /home/mts` y `model: {providerID: opencode-go, id: hy4-flash,
   variant: none}`.
 - El ID se guarda en `~/.local/state/openassistant/session.json`.
+- La sesión se archiva al crearla (`archived: true`) para que no aparezca en la
+  lista normal de OpenCode; la API y los prompts siguen funcionando.
 - No se abre ninguna TUI ni ventana.
 - Se usa la API local del servicio OpenCode ya existente. El daemon descubre la
   URL con `opencode service status` y usa la contraseña de

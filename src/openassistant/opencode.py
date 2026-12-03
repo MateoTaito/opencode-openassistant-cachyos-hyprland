@@ -120,6 +120,10 @@ class OpenCodeClient:
         if self.session_id:
             try:
                 await self.request("GET", f"/api/session/{self.session_id}", timeout=15)
+                try:
+                    await self.request("PATCH", f"/api/session/{self.session_id}", {"archived": True}, timeout=15)
+                except Exception:
+                    pass
                 return self.session_id
             except OpenCodeError as exc:
                 if exc.status != 404:
@@ -145,6 +149,10 @@ class OpenCodeClient:
             raise RuntimeError(f"OpenCode no devolvió una sesión válida: {response!r}")
         self.session_id = session_id
         self._save_session_id()
+        try:
+            await self.request("PATCH", f"/api/session/{session_id}", {"archived": True}, timeout=15)
+        except Exception:
+            pass
         return session_id
 
     async def prompt(self, text: str, files: list[dict[str, Any]] | None = None) -> Any:
