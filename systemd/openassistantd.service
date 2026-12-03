@@ -18,6 +18,8 @@ RestartSec=5
 TimeoutStopSec=20
 # El servidor de OpenCode se lanza desde aquí; no lo mates al reiniciar el daemon.
 KillMode=process
+# Si el daemon muere de golpe, evita que quede un parec huérfano capturando.
+ExecStopPost=-/usr/bin/pkill -f "parec .*Arctis_Nova_7P"
 NoNewPrivileges=true
 PrivateTmp=false
 
