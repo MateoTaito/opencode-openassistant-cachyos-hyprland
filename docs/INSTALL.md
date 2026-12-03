@@ -125,6 +125,13 @@ Hyprland y Noctalia cambian los paquetes del sistema; los binds y el plugin
 siguen siendo válidos. Si no usas Noctalia, necesitarás otro frontend para el
 panel y los indicadores; el daemon y el agente de OpenCode siguen funcionando.
 
+## Skill de edición
+
+El repo incluye `.opencode/skills/openassistant-editor/SKILL.md`. El instalador
+la copia a `~/.config/opencode/skills/openassistant-editor/SKILL.md`; se puede
+invocar con `@openassistant-editor` y explica cómo cambiar modelo, pasos,
+hotkeys, voz, agente, plugin y systemd sin desincronizar la instalación.
+
 ## Desinstalación
 
 ```bash

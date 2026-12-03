@@ -234,6 +234,19 @@ Problemas habituales en [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
 ./uninstall.sh --purge  # borra también config, modelos y venv
 ```
 
+## Skill para editar el asistente
+
+El repo incluye la skill **`openassistant-editor`** en
+`.opencode/skills/openassistant-editor/SKILL.md`. El instalador también la copia
+a `~/.config/opencode/skills/` para tenerla disponible desde cualquier sesión.
+
+Sirve para cambiar modelo, pasos, hotkeys, voz, agente, plugin, systemd, hacer
+pruebas y publicar releases sin desincronizar el repo de la instalación real.
+
+```text
+@openassistant-editor
+```
+
 ## Desarrollo
 
 ```bash

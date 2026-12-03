@@ -1,0 +1,318 @@
+---
+name: OpenAssistant Editor
+description: Edita, configura, prueba y publica OpenAssistant (CachyOS + Hyprland + Noctalia + OpenCode): modelo, pasos, hotkeys, voz, agente, plugin, systemd y releases. Úsala siempre que haya que modificar el asistente o su instalación.
+---
+
+# OpenAssistant Editor
+
+Skill para modificar el asistente de forma segura y mantener sincronizados el
+repositorio y la instalación real del usuario.
+
+## Localizar el repositorio
+
+```bash
+REPO="${REPO:-$HOME/opencode-openassistant-cachyos-hyprland}"
+if [ ! -d "$REPO/.git" ]; then
+  echo "No encuentro el repo en $REPO" >&2
+  exit 1
+fi
+cd "$REPO"
+```
+
+No asumas que estás dentro del repo: el plugin y el daemon se instalan fuera.
+Trabaja siempre desde `$REPO` y luego sincroniza.
+
+## Mapa de archivos
+
+| Archivo | Función |
+|---|---|
+| `src/openassistant/config.py` | Defaults y esquema de `config.toml` |
+| `src/openassistant/daemon.py` | Estado, cola, micrófono, permisos, spinner, Alt+N |
+| `src/openassistant/opencode.py` | Descubrimiento/arranque de OpenCode, sesión y SSE |
+| `src/openassistant/voice.py` | VAD, Whisper, Piper, pausa/reanudación del micrófono |
+| `src/openassistant/screenshot.py` | Captura con `grim` y contexto de ventana |
+| `src/openassistant/cli.py` | CLI, `doctor`, `render-agent`, `render-binds` |
+| `agent/openassistant.md` | Prompt, modelo, `steps` y permisos OpenCode |
+| `plugin/` | Plugin Noctalia: `dots`, `panel`, `bridge` |
+| `systemd/openassistantd.service` | Arranque, reintentos, `KillMode`, limpieza |
+| `config/config.example.toml` | Configuración de referencia del repo |
+| `install.sh` / `uninstall.sh` | Instalación reproducible |
+| `docs/` | Arquitectura, instalación, privacidad y troubleshooting |
+
+Instalación real:
+
+```text
+~/.config/openassistant/config.toml
+~/.config/opencode/agents/openassistant.md
+~/.config/opencode/skills/openassistant-editor/SKILL.md
+~/.local/share/openassistant/venv/
+~/.local/share/noctalia/plugins/openassistant/
+~/.config/systemd/user/openassistantd.service
+~/.config/hypr/config/openassistant.lua
+```
+
+## Reglas de oro
+
+1. Edita primero el **repo**; luego sincroniza la instalación.
+2. No dejes el repo y lo instalado con modelos, pasos o hotkeys distintos.
+3. No edites `~/.config/openassistant/config.toml` sin actualizar también
+   `config/config.example.toml` si el valor es un default del proyecto.
+4. No guardes tokens, contraseñas ni contenido de `service.json` en el repo.
+5. No uses `sudo` para editar archivos del usuario.
+6. Antes de cambiar el modelo o el contexto, avisa y ofrece `openassistant reset`.
+7. Si cambias el prompt o permisos del agente, prueba una operación real de
+   lectura, una edición y un comando bloqueado.
+8. No reinicies el equipo para probar cambios. Usa `systemctl --user restart`.
+
+## Flujo estándar de cambio
+
+```bash
+cd "$REPO"
+
+# 1. Editar archivos del repo (config, agente, plugin, daemon, docs)
+
+# 2. Reinstalar el paquete Python en el venv real
+uv pip install --python "$HOME/.local/share/openassistant/venv/bin/python" -e "$REPO[voice]"
+
+# 3. Sincronizar agente y aplicar modelo/steps de la config
+cp agent/openassistant.md "$HOME/.config/opencode/agents/openassistant.md"
+openassistant render-agent
+openassistant render-binds
+
+# 4. Sincronizar plugin Noctalia
+rm -rf "$HOME/.local/share/noctalia/plugins/openassistant"
+cp -r plugin "$HOME/.local/share/noctalia/plugins/openassistant"
+noctalia msg config-reload
+noctalia msg plugins disable mateotaito/openassistant
+noctalia msg plugins enable mateotaito/openassistant
+
+# 5. Recargar OpenCode y Hyprland
+opencode reload
+hyprctl reload
+
+# 6. Reiniciar el daemon (config, timeout, estado)
+systemctl --user restart openassistantd.service
+
+# 7. Verificar
+openassistant doctor
+openassistant status
+```
+
+Si `opencode` no está en `PATH`, usa `$HOME/.opencode/bin/opencode`.
+Si no existe `noctalia` en `PATH`, revisa la instalación de Noctalia antes de
+seguir.
+
+## Configuración
+
+Archivo del usuario: `~/.config/openassistant/config.toml`.
+Defaults del repo: `src/openassistant/config.py` y `config/config.example.toml`.
+
+| Sección | Campos importantes |
+|---|---|
+| `[assistant]` | `model`, `steps`, `response_timeout_s`, `max_lines`, `max_chars` |
+| `[screen]` | `enabled`, `mode`, `capture`, `quality` |
+| `[voice]` | `enabled`, `mic_node`, `stt_model`, `stt_language`, `tts_voice`, `vad_*` |
+| `[hotkeys]` | `screen`, `panel`, `mic`, `voice`, `reset`, `interrupt` |
+| `[server]` | `host`, `port` |
+
+Reglas:
+
+- `assistant.steps` es el máximo de pasos del agente; por defecto 24. Después de
+  cambiarlo ejecuta `openassistant render-agent` y `opencode reload`.
+- `assistant.response_timeout_s` es el timeout del daemon; requiere reiniciar
+  `openassistantd`.
+- `assistant.model` usa `proveedor/modelo#variante`. DeepSeek V4.1 Flash 1017
+  solo ofrece `low`, `high` y `max`; **`none` no existe** para ese modelo.
+- `hotkeys.interrupt` controla `Alt+N`; `reset` controla `Alt+B`; `voice`
+  controla `Alt+V`; `mic` controla `Alt+C`; `screen` controla `Alt+X`.
+- `voice.tts_voice` debe tener el formato `locale-hablante-calidad` que usa
+  `openassistant setup-voice`.
+
+## Recetas
+
+### Cambiar modelo
+
+```bash
+# editar ~/.config/openassistant/config.toml
+# [assistant]
+# model = "opencode-go/deepseek-v4.1-flash#low"
+openassistant render-agent
+opencode reload
+openassistant reset       # la sesión anterior conserva el modelo viejo
+openassistant status
+```
+
+Verifica que la API del agente tenga el modelo y los pasos esperados:
+
+```bash
+$HOME/.opencode/bin/opencode api get /api/agent | jq \
+  '.data[] | select(.id=="openassistant") | {model,steps}'
+```
+
+### Cambiar pasos o timeout
+
+```bash
+# editar assistant.steps / response_timeout_s en la config
+openassistant render-agent
+opencode reload
+systemctl --user restart openassistantd.service
+openassistant doctor
+```
+
+### Cambiar un hotkey
+
+```bash
+# editar [hotkeys] en la config
+openassistant render-binds
+hyprctl reload
+hyprctl binds -j | jq '.[] | select(.modmask==8) | {key,dispatcher,arg}'
+```
+
+Actualiza también `hypr/openassistant.lua`, README y docs si el cambio es del
+proyecto, no solo del usuario.
+
+### Cambiar la voz o el micrófono
+
+```bash
+# editar [voice] en la config
+openassistant setup-voice          # descarga/prueba Piper + Whisper
+systemctl --user restart openassistantd.service
+openassistant doctor
+openassistant speak "Prueba de voz"
+```
+
+El micrófono se pausa durante el trabajo y se reanuda al terminar. Los permisos
+pendientes reactivan el micrófono temporalmente para responder “sí” o “no”.
+
+### Editar el agente
+
+1. Edita `agent/openassistant.md` (prompt, modelo, `steps`, `permissions`).
+2. Copia a `~/.config/opencode/agents/openassistant.md`.
+3. Ejecuta `openassistant render-agent` si cambiaste modelo o `steps`.
+4. Ejecuta `opencode reload`.
+5. `openassistant reset` para descartar el contexto viejo.
+6. Prueba:
+   - una lectura permitida;
+   - una edición que pida permiso;
+   - `sudo` denegado;
+   - una respuesta de máximo 2 líneas.
+
+Permisos actuales: `shell *` permitido salvo `sudo`, `su`, `doas`, `pkexec`,
+`run0`; `edit *` pregunta; `webfetch`/`websearch` preguntan; `subagent` y
+`question` denegados.
+
+### Editar el plugin Noctalia
+
+- `plugin/dots.luau`: círculos rojo/azul y spinner de trabajo.
+- `plugin/panel.luau`: panel Alt+Z, estado, permisos y botones.
+- `plugin/bridge.luau`: SSE del daemon y estado compartido `oa`.
+- `plugin/lib/api.luau`: helper HTTP/SSE.
+
+Después de editar:
+
+```bash
+rm -rf "$HOME/.local/share/noctalia/plugins/openassistant"
+cp -r plugin "$HOME/.local/share/noctalia/plugins/openassistant"
+noctalia msg config-reload
+noctalia msg plugins disable mateotaito/openassistant
+noctalia msg plugins enable mateotaito/openassistant
+```
+
+El plugin declara `plugin_api = 56`; Noctalia 5.6.0 soporta 3–56. Revisa
+`~/.cache/noctalia/noctalia.log` si no carga.
+
+### Cambiar systemd / arranque
+
+El unit debe mantener:
+
+- `ExecStartPre=-/usr/bin/env opencode service start`
+- `StartLimitIntervalSec=0`
+- `Restart=always`
+- `KillMode=process`
+- `ExecStopPost` que limpia `parec`
+
+Después:
+
+```bash
+cp systemd/openassistantd.service "$HOME/.config/systemd/user/"
+systemctl --user daemon-reload
+systemctl --user restart openassistantd.service
+systemctl --user status openassistantd.service
+```
+
+No vuelvas a depender de abrir la TUI de OpenCode manualmente.
+
+## Estado y UI
+
+Campos que el plugin consume desde `noctalia.state` (`oa`):
+
+| Campo | Significado |
+|---|---|
+| `working` | Hay prompt, cola o TTS en curso; muestra spinner |
+| `busy` | OpenCode está ejecutando el turno |
+| `tts_active` | Piper está hablando |
+| `mic_enabled` | Captura activa ahora (no preferencia histórica) |
+| `voice_reply_enabled` | Alt+V: respuestas habladas on/off |
+| `screen_enabled` | Alt+X: captura on/off |
+| `permission` | Permiso pendiente, si existe |
+| `answer`, `streaming`, `error` | Texto para el panel |
+
+El spinner se apaga cuando `working` pasa a `false`. El micrófono se pausa
+cuando empieza el trabajo y se reanuda al terminar la ejecución y el TTS. Si el
+spinner se queda fijo, revisa `openassistant status`, prueba `Alt+N` y
+`openassistant interrupt`.
+
+## Verificación obligatoria
+
+```bash
+cd "$REPO"
+uvx ruff check src tests --select F,E9
+.venv/bin/python -m unittest discover -s tests
+openassistant render-agent
+openassistant doctor
+openassistant status
+```
+
+Checklist manual:
+
+- [ ] `Alt+X` cambia el punto rojo.
+- [ ] `Alt+C` cambia el punto azul.
+- [ ] `Alt+V` alterna voz/texto.
+- [ ] `Alt+B` crea una sesión nueva sin contexto.
+- [ ] `Alt+N` interrumpe un prompt y reactiva el micrófono.
+- [ ] `Alt+Z` abre el panel.
+- [ ] Al enviar un prompt aparecen spinner y micrófono pausado.
+- [ ] El spinner desaparece después del TTS.
+- [ ] El micrófono vuelve solo tras terminar.
+- [ ] `systemctl --user restart openassistantd` tarda menos de 2 s.
+- [ ] No queda `parec` después de `stop`.
+- [ ] OpenCode sigue activo tras reiniciar el daemon.
+
+## Release
+
+Si el cambio va al repo público:
+
+1. Actualiza versión en `pyproject.toml`, `src/openassistant/__init__.py`,
+   `src/openassistant/cli.py` y `plugin/plugin.toml`.
+2. Reinstala/copia plugin y ejecuta `doctor`.
+3. Commit, tag y release:
+
+```bash
+git add -A
+git commit -m "vX.Y.Z: descripción"
+git tag -a vX.Y.Z -m "OpenAssistant vX.Y.Z"
+git push origin master
+git push origin vX.Y.Z
+gh release create vX.Y.Z --title "OpenAssistant vX.Y.Z" --notes "..."
+gh run list --limit 3
+```
+
+## No hacer
+
+- No uses `sudo` para tocar archivos del repo o del usuario.
+- No borres `~/.local/state/openassistant/session.json` sin avisar: pierde contexto.
+- No cambies `steps` o el modelo solo en el repo sin `render-agent`.
+- No cambies un hotkey solo en README sin `render-binds`.
+- No edites el plugin instalado y el repo por separado.
+- No uses `#none` con `deepseek-v4.1-flash`: el proveedor responde `Variant unavailable`.
+- No añadas secretos, tokens ni el contenido de `service.json`.

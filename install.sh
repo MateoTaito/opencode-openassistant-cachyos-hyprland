@@ -9,6 +9,7 @@ CONFIG_DIR="$HOME/.config/openassistant"
 CONFIG_FILE="$CONFIG_DIR/config.toml"
 AGENT_DIR="$HOME/.config/opencode/agents"
 AGENT_FILE="$AGENT_DIR/openassistant.md"
+SKILL_DIR="$HOME/.config/opencode/skills/openassistant-editor"
 PLUGIN_DIR="$HOME/.local/share/noctalia/plugins/openassistant"
 SYSTEMD_DIR="$HOME/.config/systemd/user"
 BIN_DIR="$HOME/.local/bin"
@@ -121,10 +122,13 @@ fi
 backup "$AGENT_FILE"
 cp "$REPO_DIR/agent/openassistant.md" "$AGENT_FILE"
 "$BIN_DIR/openassistant" render-agent
+mkdir -p "$SKILL_DIR"
+cp "$REPO_DIR/.opencode/skills/openassistant-editor/SKILL.md" "$SKILL_DIR/SKILL.md"
 if have opencode; then
   opencode reload >/dev/null 2>&1 || true
 fi
 info "Agente instalado en $AGENT_FILE"
+info "Skill instalada en $SKILL_DIR/SKILL.md"
 
 if have noctalia; then
   noctalia msg plugins disable "$PLUGIN_ID" >/dev/null 2>&1 || true
