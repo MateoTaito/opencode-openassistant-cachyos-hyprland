@@ -5,6 +5,8 @@ local api = require("./lib/api.luau")
 
 local state = {}
 local dirty = true
+local panel_open = false
+local last_signature = ""
 local open_count = 0
 local input_generation = 0
 local draft = ""
@@ -12,6 +14,22 @@ local local_error = ""
 
 local function trim(value)
   return (tostring(value or ""):gsub("^%s+", ""):gsub("%s+$", ""))
+end
+
+local function state_signature()
+  local permission = state.permission
+  return table.concat({
+    tostring(state.online),
+    tostring(state.busy),
+    tostring(state.working),
+    tostring(state.answer or ""),
+    tostring(state.error or ""),
+    tostring(state.tts_active),
+    tostring(state.truncated),
+    tostring(state.voice_reply_enabled),
+    tostring(state.voice_online),
+    tostring(permission and (permission.id or true) or false),
+  }, "\1")
 end
 
 local function voice_mode()
@@ -141,6 +159,7 @@ local function render()
   }))
 
   panel.render(ui.column({ flexGrow = 1, gap = 10 }, body))
+  last_signature = state_signature()
 end
 
 function update()
@@ -179,6 +198,9 @@ local function refresh_state()
         snapshot.online = true
         sync(snapshot)
         dirty = true
+        if panel_open and state_signature() ~= last_signature then
+          render()
+        end
       end
     end
   end)
@@ -187,11 +209,17 @@ end
 noctalia.state.watch("oa", function(next_state)
   sync(next_state)
   dirty = true
+  -- El panel no siempre recibe update() mientras está abierto: renderizar aquí
+  -- evita quedarse en "Pensando…" cuando la respuesta ya está lista.
+  if panel_open and state_signature() ~= last_signature then
+    render()
+  end
 end)
 
 function onOpen(_context)
   open_count = open_count + 1
   local_error = ""
+  panel_open = true
   sync(noctalia.state.get("oa"))
   refresh_state()
   dirty = true
@@ -228,6 +256,7 @@ function onReset()
 end
 
 function onClose()
+  panel_open = false
   panel.close()
 end
 
