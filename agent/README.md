@@ -10,6 +10,8 @@ Contiene:
 - El límite de dos líneas y la pregunta para explicaciones largas.
 - La regla de buscar en internet directamente cuando no sabe algo.
 - Las reglas para anotar, tachar y borrar tareas con `openassistant notes`.
+- Las reglas para guardar ideas libres con `openassistant ideas`, sin leerlas por
+  voz.
 - El contexto del equipo: CachyOS, Hyprland 0.57 con Lua, Noctalia 5.6,
   monitores y Arctis Nova 7P.
 - Las reglas de permisos V2:

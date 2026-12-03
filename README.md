@@ -213,6 +213,8 @@ respuestas habladas están activas (`Alt+V`). Responde “sí” o “no”.
   los archivos. Puedes borrarla con `openassistant memory clear --yes`.
 - Las notas y tareas se guardan en `~/.local/state/openassistant/notas.md`
   (0600). Es un documento local, no se sube al repo.
+- La libreta de ideas se guarda en `~/.local/state/openassistant/libreta.md`
+  (0600), también local y fuera del repo.
 - Si te molesta la escucha permanente, pon `enabled = false` en `[voice]` o usa
   `Alt+C`. La palabra clave “oye opee” se retiró por baja precisión; queda como
   trabajo futuro (ver abajo).
@@ -243,6 +245,22 @@ El agente las gestiona con lenguaje natural: “anota que debo hacer X”,
 “termine la tarea X” o “tacha de la lista X”. Si hay tareas pendientes con más
 de `notes.stale_days` días (3 por defecto), en el primer prompt de cada sesión
 pregunta si quiere borrarlas.
+
+## Libreta de ideas
+
+Documento privado e independiente de las tareas:
+
+```text
+~/.local/state/openassistant/libreta.md
+```
+
+- `openassistant ideas add "Idea suelta"` anota una idea con la fecha.
+- `openassistant ideas list` las muestra en orden de registro.
+- `openassistant ideas path` muestra el documento.
+
+El agente la usa cuando dices “anota la idea X” o “apunta en la libreta X”. No
+lee la libreta en voz alta ni la mezcla con las tareas; está pensada para que la
+leas manualmente cuando quieras.
 
 ## Arquitectura
 

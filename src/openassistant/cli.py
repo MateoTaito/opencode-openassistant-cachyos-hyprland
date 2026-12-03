@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from .config import CONFIG_PATH, RUNTIME_DIR, load_config
+from .ideas import IdeaStore
 from .memory import KINDS, MemoryStore
 from .notes import AmbiguousTask, NotesStore, TaskNotFound
 
@@ -250,6 +251,27 @@ def cmd_memory(args: argparse.Namespace) -> int:
             return 2
         store.clear()
         print("Memoria borrada.")
+        return 0
+    return 2
+
+
+def cmd_ideas(args: argparse.Namespace) -> int:
+    store = IdeaStore()
+    command = args.ideas_command
+    if command == "path":
+        print(store.path)
+        return 0
+    if command == "add":
+        idea = store.add(" ".join(args.text))
+        print(f"Anotada: {idea.text} ({idea.created.isoformat()})")
+        return 0
+    if command == "list":
+        ideas = store.list()
+        if not ideas:
+            print("Libreta vacía.")
+            return 0
+        for idea in ideas:
+            print(f"{idea.created.isoformat()} — {idea.text}")
         return 0
     return 2
 
@@ -551,7 +573,7 @@ def cmd_doctor(_: argparse.Namespace) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="openassistant", description="OpenAssistant para CachyOS + Hyprland")
-    parser.add_argument("--version", action="version", version="openassistant 0.1.17")
+    parser.add_argument("--version", action="version", version="openassistant 0.1.18")
     sub = parser.add_subparsers(dest="command", required=True)
 
     p = sub.add_parser("status", help="Muestra el estado del daemon")
@@ -624,6 +646,14 @@ def build_parser() -> argparse.ArgumentParser:
     n.add_argument("--json", action="store_true")
     n = notes_sub.add_parser("path", help="Muestra el documento de notas")
     p.set_defaults(func=cmd_notes)
+
+    p = sub.add_parser("ideas", help="Gestiona la libreta personal de ideas")
+    ideas_sub = p.add_subparsers(dest="ideas_command", required=True)
+    n = ideas_sub.add_parser("add", help="Anota una idea libre")
+    n.add_argument("text", nargs="+")
+    n = ideas_sub.add_parser("list", help="Lista las ideas")
+    n = ideas_sub.add_parser("path", help="Muestra el documento de ideas")
+    p.set_defaults(func=cmd_ideas)
 
     p = sub.add_parser("render-agent", help="Aplica modelo y steps de la config al agente")
     p.set_defaults(func=cmd_render_agent)

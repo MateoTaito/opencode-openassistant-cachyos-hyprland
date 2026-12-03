@@ -208,6 +208,22 @@ openassistant notes path
   `notes.stale_days` días (3 por defecto). La respuesta se da por voz o texto.
 - No metas secretos en las notas.
 
+### Libreta de ideas
+
+- Documento: `~/.local/state/openassistant/libreta.md` (0600).
+- Comandos:
+
+```bash
+openassistant ideas add "Idea suelta"
+openassistant ideas list
+openassistant ideas path
+```
+
+- Es independiente de `notes`: las tareas van a `notas.md`; las ideas a
+  `libreta.md`.
+- No se lee por voz ni se muestra salvo que el usuario lo pida; es para lectura
+  manual.
+
 ### Memoria y rutinas
 
 - Archivo: `~/.local/state/openassistant/memory.json` (0600).

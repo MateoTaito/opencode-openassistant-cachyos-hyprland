@@ -163,6 +163,11 @@ tarea guarda su fecha de registro.
 - La pregunta se responde por voz o escribiendo “sí”/“no” en el panel.
 - `Alt+N` cancela la pregunta y descarta el prompt retenido.
 
+La libreta de ideas es un documento aparte:
+`~/.local/state/openassistant/libreta.md` (0600). Es append-only desde el CLI
+(`openassistant ideas add`), no tiene estados ni avisos, y el agente no la lee
+salvo que el usuario lo pida. Está pensada para lectura manual.
+
 ## Seguridad
 
 - El bridge solo escucha en loopback y exige un token aleatorio por arranque.

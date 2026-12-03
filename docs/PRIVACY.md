@@ -26,6 +26,8 @@ Whisper y Piper se ejecutan **localmente**; el audio no sale del equipo.
 - Notas y tareas: `~/.local/state/openassistant/notas.md` (0600). Es un
   documento local con las tareas y notas que el usuario pide guardar; no se
   sube al repositorio. Se puede editar o borrar como cualquier archivo.
+- Libreta de ideas: `~/.local/state/openassistant/libreta.md` (0600). Guarda
+  ideas libres, posiblemente ajenas al proyecto, y tampoco se sube al repo.
 - Configuración: `~/.config/openassistant/config.toml`.
 - Sesión: `~/.local/state/openassistant/session.json`.
 
