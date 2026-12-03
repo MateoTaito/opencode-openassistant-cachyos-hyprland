@@ -8,6 +8,8 @@ workdir = "~"
 max_lines = 2
 max_chars = 240
 language = "es"
+executive_mode = true
+end_marker = "Cambio."
 session_title = "OpenAssistant"
 steps = 24
 response_timeout_s = 300
@@ -39,6 +41,13 @@ vad_silence_ms = 700
 vad_threshold = 300
 pause_while_speaking = true
 sample_rate = 16000
+
+[memory]
+enabled = true
+auto_save = true
+save_searches = true
+max_entries = 200
+context_entries = 4
 
 [privacy]
 log_prompts = false

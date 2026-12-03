@@ -20,6 +20,9 @@ Whisper y Piper se ejecutan **localmente**; el audio no sale del equipo.
 - Logs: journal del servicio; no incluyen audio. Las transcripciones se registran
   a nivel INFO en el journal (`Transcripción: ...`). Si no quieres eso, sube el
   nivel de log o desactiva la voz.
+- Memoria: `~/.local/state/openassistant/memory.json` (0600). Guarda apps,
+  rutas y consultas reutilizables, no el contenido de los archivos. Se puede
+  borrar con `openassistant memory clear --yes`.
 - Configuración: `~/.config/openassistant/config.toml`.
 - Sesión: `~/.local/state/openassistant/session.json`.
 

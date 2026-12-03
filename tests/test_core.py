@@ -8,6 +8,12 @@ from unittest.mock import patch
 from openassistant.cli import update_agent_frontmatter
 from openassistant.config import load_config
 from openassistant.daemon import describe_permission, shorten
+from openassistant.memory import (
+    MemoryStore,
+    extract_memories_from_messages,
+    extract_paths_from_text,
+    is_action_prompt,
+)
 from openassistant.opencode import OpenCodeClient
 from openassistant.voice import FRAME_BYTES, VoiceEngine, clean_for_speech
 
@@ -44,6 +50,11 @@ class SpeechCleanupTests(unittest.TestCase):
         self.assertNotIn("**", cleaned)
         self.assertNotIn("https://", cleaned)
         self.assertIn("Hola", cleaned)
+
+    def test_absolute_paths_are_not_spoken(self):
+        cleaned = clean_for_speech("Archivo abierto en /home/mts/Documentos/nota.txt")
+        self.assertNotIn("/home/", cleaned)
+        self.assertIn("la ruta", cleaned)
 
 
 class VadTests(unittest.TestCase):
@@ -94,6 +105,42 @@ class AgentFrontmatterTests(unittest.TestCase):
         self.assertIn("steps: 24\n", updated)
         self.assertIn("\nHola\n", updated)
         self.assertNotIn("steps: 8", updated)
+
+
+class MemoryTests(unittest.TestCase):
+    def test_add_search_and_dedupe(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = MemoryStore(Path(directory) / "memory.json")
+            store.add("app", "Firefox", label="navegador")
+            store.add("app", "firefox", label="navegador")
+            self.assertEqual(len(store.items), 1)
+            self.assertEqual(store.search("firefox")[0].value, "Firefox")
+            self.assertIn("Memoria relevante", store.context_for("firefox"))
+
+    def test_action_prompt(self):
+        self.assertTrue(is_action_prompt("Abre la carpeta de tesis"))
+        self.assertTrue(is_action_prompt("busca el archivo del presupuesto"))
+        self.assertFalse(is_action_prompt("¿Qué hora es?"))
+
+    def test_extract_memories(self):
+        messages = [
+            {
+                "type": "assistant",
+                "time": {"created": 1000},
+                "content": [
+                    {"type": "tool", "name": "shell", "state": {"input": {"command": "openassistant-launch firefox"}}},
+                    {"type": "tool", "name": "websearch", "state": {"input": {"query": "documentación de Hyprland"}}},
+                ],
+            }
+        ]
+        found = extract_memories_from_messages(messages, since_ms=0)
+        self.assertIn(("app", "firefox", "firefox"), found)
+        self.assertIn(("search", "documentación de Hyprland", "documentación de Hyprland"), found)
+
+    def test_extract_path(self):
+        path = Path(__file__).resolve()
+        found = extract_paths_from_text(f"El archivo está en {path}.")
+        self.assertTrue(any(value == str(path) for _kind, value, _label in found))
 
 
 class OpenCodeDiscoveryTests(unittest.TestCase):

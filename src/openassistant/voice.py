@@ -39,6 +39,11 @@ def clean_for_speech(text: str) -> str:
     text = re.sub(r"`([^`]*)`", r"\1", text)
     text = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", text)
     text = re.sub(r"https?://\S+", "", text)
+    text = re.sub(
+        r"(?<![\w:/])(?:~|/(?:home|tmp|usr|etc|var|opt|mnt|media|run|srv))/[^\s,;:]+",
+        "la ruta",
+        text,
+    )
     text = re.sub(r"[*_#>|]", " ", text)
     text = re.sub(r"\s+", " ", text).strip()
     return text[:700]

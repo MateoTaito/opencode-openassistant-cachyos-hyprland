@@ -31,6 +31,10 @@ Probado en:
 - **Alt+N** interrumpe el prompt actual, detiene la voz y reactiva el micrófono.
 - Mientras trabaja aparece un **spinner** junto a los puntos y el micrófono se
   pausa automáticamente para no capturar duplicados. Se reactiva al terminar.
+- Guarda memoria de apps abiertas, rutas de archivos/carpetas y búsquedas
+  reutilizables. Antes de buscar de nuevo, usa la memoria.
+- Modo ejecutivo: para una orden responde solo el resultado, sin narración ni
+  ofertas; cierra con **“Cambio.”**.
 - Con el micrófono activo, la voz se transcribe y se envía como prompt; la
   respuesta se muestra y se lee en voz alta (o solo en texto con `Alt+V`).
 - Adjunta una captura actual de la pantalla a cada consulta cuando el punto rojo
@@ -106,6 +110,8 @@ openassistant toggle-screen
 openassistant toggle-mic
 openassistant toggle-voice
 openassistant reset
+openassistant memory list
+openassistant memory find "tesis"
 openassistant doctor
 ```
 
@@ -126,6 +132,8 @@ max_lines = 2
 max_chars = 240
 steps = 24
 response_timeout_s = 300
+executive_mode = true
+end_marker = "Cambio."
 
 [screen]
 enabled = true
@@ -142,6 +150,13 @@ stt_language = "es"
 tts_voice = "es_ES-davefx-medium"
 vad_silence_ms = 700
 vad_threshold = 300
+
+[memory]
+enabled = true
+auto_save = true
+save_searches = true
+max_entries = 200
+context_entries = 4
 
 [hotkeys]
 screen = "ALT+X"
@@ -187,9 +202,23 @@ respuestas habladas están activas (`Alt+V`). Responde “sí” o “no”.
 - El punto rojo indica que la captura está habilitada; `Alt+X` la apaga.
 - Whisper y Piper corren localmente. Solo el texto (y la captura, si está
   activa) se envía a OpenCode.
+- La memoria se guarda en `~/.local/state/openassistant/memory.json` (0600) y
+  solo contiene referencias: apps, rutas y consultas. No guarda el contenido de
+  los archivos. Puedes borrarla con `openassistant memory clear --yes`.
 - Si te molesta la escucha permanente, pon `enabled = false` en `[voice]` o usa
   `Alt+C`. La palabra clave “oye opee” se retiró por baja precisión; queda como
   trabajo futuro (ver abajo).
+
+## Memoria y rutinas
+
+- `openassistant memory list` muestra lo guardado.
+- `openassistant memory find "algo"` busca apps, rutas, búsquedas y rutinas.
+- `openassistant memory add file /ruta --label "descripción"` guarda manualmente.
+- `openassistant memory add routine "abrir tesis" --label "Abrir carpeta y último PDF"` guarda una rutina.
+- `openassistant memory forget "algo"` y `openassistant memory clear --yes` limpian.
+
+La memoria automática solo se activa para prompts de acción y filtra temporales,
+credenciales y rutas sensibles. El usuario puede guardar o borrar manualmente.
 
 ## Arquitectura
 

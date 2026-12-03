@@ -123,6 +123,26 @@ renderiza respuestas y permisos.
   (`alsa_input.usb-SteelSeries_Arctis_Nova_7P-00.mono-fallback`), con fallback
   al source por defecto.
 
+## Memoria y rutinas
+
+La memoria vive en `~/.local/state/openassistant/memory.json` (0600). Guarda
+referencias, no contenido: `file`, `folder`, `app`, `search`, `web`, `routine`
+y `note`.
+
+- El daemon inyecta las 4 entradas más relevantes en cada prompt.
+- Tras un prompt de acción, extrae de los tool calls las apps lanzadas, rutas
+  abiertas y búsquedas web; también guarda rutas mencionadas en la respuesta.
+- Solo guarda rutas existentes y evita `/tmp`, `/proc`, credenciales y archivos
+  sensibles.
+- El agente puede guardar o consultar manualmente con
+  `openassistant memory add|find|list|forget|clear`.
+- El estado de memoria no se borra con `Alt+B`; se borra con
+  `openassistant memory clear --yes`.
+
+El modo ejecutivo lo aplica el agente y el daemon refuerza el cierre: si la
+respuesta no es una pregunta, añade `Cambio.`. El TTS redacta rutas absolutas
+para no leerlas en voz alta.
+
 ## Seguridad
 
 - El bridge solo escucha en loopback y exige un token aleatorio por arranque.

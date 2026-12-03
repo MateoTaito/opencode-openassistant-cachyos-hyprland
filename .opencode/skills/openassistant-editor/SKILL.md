@@ -109,9 +109,10 @@ Defaults del repo: `src/openassistant/config.py` y `config/config.example.toml`.
 
 | Sección | Campos importantes |
 |---|---|
-| `[assistant]` | `model`, `steps`, `response_timeout_s`, `max_lines`, `max_chars` |
+| `[assistant]` | `model`, `steps`, `response_timeout_s`, `max_lines`, `max_chars`, `executive_mode`, `end_marker` |
 | `[screen]` | `enabled`, `mode`, `capture`, `quality` |
 | `[voice]` | `enabled`, `mic_node`, `stt_model`, `stt_language`, `tts_voice`, `vad_*` |
+| `[memory]` | `enabled`, `auto_save`, `save_searches`, `max_entries`, `context_entries` |
 | `[hotkeys]` | `screen`, `panel`, `mic`, `voice`, `reset`, `interrupt` |
 | `[server]` | `host`, `port` |
 
@@ -183,6 +184,35 @@ openassistant speak "Prueba de voz"
 
 El micrófono se pausa durante el trabajo y se reanuda al terminar. Los permisos
 pendientes reactivan el micrófono temporalmente para responder “sí” o “no”.
+
+### Memoria y rutinas
+
+- Archivo: `~/.local/state/openassistant/memory.json` (0600).
+- El daemon inyecta memoria relevante en cada prompt.
+- Tras acciones guarda apps, rutas abiertas y búsquedas; también rutas que
+  aparecen en la respuesta final.
+- No guarda temporales, credenciales ni rutas sensibles.
+- El agente puede usar:
+
+```bash
+openassistant memory list
+openassistant memory find "tesis"
+openassistant memory add file /ruta --label "descripción"
+openassistant memory add routine "revisar tesis" --label "Abrir carpeta y último PDF"
+openassistant memory forget "algo"
+openassistant memory clear --yes
+```
+
+No borres la memoria al cambiar de modelo o hotkey; solo `Alt+B` borra contexto
+de conversación, no memoria.
+
+### Estilo ejecutivo
+
+- `assistant.executive_mode = true` añade `assistant.end_marker` (`Cambio.`) a
+  respuestas que no terminan en pregunta.
+- El agente debe responder a órdenes con una sola línea de resultado, sin
+  narrar pasos ni ofrecer acciones al final.
+- El TTS redacta rutas absolutas; el panel conserva el detalle.
 
 ### Editar el agente
 

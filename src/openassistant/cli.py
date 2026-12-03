@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
+from dataclasses import asdict
 import json
 import re
 import shutil
@@ -15,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from .config import CONFIG_PATH, RUNTIME_DIR, load_config
+from .memory import KINDS, MemoryStore
 
 PLUGIN_ID = "mateotaito/openassistant"
 PLUGIN_DIR = Path.home() / ".local" / "share" / "noctalia" / "plugins" / "openassistant"
@@ -209,6 +211,46 @@ def update_agent_frontmatter(text: str, model: str, steps: int) -> str:
         updated.append(f"steps: {steps}\n")
     lines[1:end_index] = updated
     return "".join(lines)
+
+
+
+
+def cmd_memory(args: argparse.Namespace) -> int:
+    cfg = load_config()
+    store = MemoryStore(max_entries=cfg.memory.max_entries)
+    command = args.memory_command
+    if command == "path":
+        print(store.path)
+        return 0
+    if command == "find":
+        query = " ".join(args.query).strip()
+        items = store.search(query, limit=args.limit, kind=args.kind)
+        if args.json:
+            print(json.dumps([asdict(item) for item in items], ensure_ascii=False, indent=2))
+        else:
+            for item in items:
+                print(f"{item.kind}\t{item.value}\t{item.label}")
+        return 0
+    if command == "add":
+        item = store.add(args.kind, args.value, label=args.label, source="manual")
+        print(json.dumps(asdict(item), ensure_ascii=False))
+        return 0
+    if command == "list":
+        for item in store.list(args.kind):
+            print(f"{item.kind}\t{item.value}\t{item.label}")
+        return 0
+    if command == "forget":
+        removed = store.forget(args.identifier)
+        print(f"Eliminados: {removed}")
+        return 0 if removed else 1
+    if command == "clear":
+        if not args.yes:
+            print("Usa `openassistant memory clear --yes` para borrar toda la memoria.", file=sys.stderr)
+            return 2
+        store.clear()
+        print("Memoria borrada.")
+        return 0
+    return 2
 
 
 def cmd_render_agent(_: argparse.Namespace) -> int:
@@ -432,7 +474,7 @@ def cmd_doctor(_: argparse.Namespace) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="openassistant", description="OpenAssistant para CachyOS + Hyprland")
-    parser.add_argument("--version", action="version", version="openassistant 0.1.11")
+    parser.add_argument("--version", action="version", version="openassistant 0.1.12")
     sub = parser.add_subparsers(dest="command", required=True)
 
     p = sub.add_parser("status", help="Muestra el estado del daemon")
@@ -467,6 +509,26 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("setup-voice", help="Descarga y prueba los modelos de voz")
     p.add_argument("--voice", default=None, help="Nombre de voz Piper (ej. es_ES-davefx-medium)")
     p.set_defaults(func=cmd_setup_voice)
+
+    p = sub.add_parser("memory", help="Gestiona la memoria de acciones y rutas")
+    memory_sub = p.add_subparsers(dest="memory_command", required=True)
+    m = memory_sub.add_parser("find", help="Busca en la memoria")
+    m.add_argument("query", nargs="+")
+    m.add_argument("--kind", choices=sorted(KINDS), default=None)
+    m.add_argument("--limit", type=int, default=8)
+    m.add_argument("--json", action="store_true")
+    m = memory_sub.add_parser("add", help="Guarda una entrada")
+    m.add_argument("kind", choices=sorted(KINDS))
+    m.add_argument("value")
+    m.add_argument("--label", default="")
+    m = memory_sub.add_parser("list", help="Lista la memoria")
+    m.add_argument("--kind", choices=sorted(KINDS), default=None)
+    m = memory_sub.add_parser("forget", help="Borra una entrada o coincidencia")
+    m.add_argument("identifier")
+    m = memory_sub.add_parser("clear", help="Borra toda la memoria")
+    m.add_argument("--yes", action="store_true")
+    m = memory_sub.add_parser("path", help="Muestra el archivo de memoria")
+    p.set_defaults(func=cmd_memory)
 
     p = sub.add_parser("render-agent", help="Aplica modelo y steps de la config al agente")
     p.set_defaults(func=cmd_render_agent)

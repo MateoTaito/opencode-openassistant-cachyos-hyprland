@@ -91,7 +91,7 @@ def cleanup_screenshots(cfg: Config, keep: Path | None = None) -> None:
             pass
 
 
-def prompt_with_context(text: str, screenshot: Path | None, cfg: Config) -> str:
+def prompt_with_context(text: str, screenshot: Path | None, cfg: Config, extra_context: str = "") -> str:
     lines: list[str] = []
     window = active_window_context()
     if window:
@@ -100,6 +100,8 @@ def prompt_with_context(text: str, screenshot: Path | None, cfg: Config) -> str:
         lines.append("El usuario adjunta una captura actual de su pantalla (todos los monitores).")
     elif cfg.screen.enabled:
         lines.append("La captura de pantalla está desactivada o no disponible.")
+    if extra_context:
+        lines.append(extra_context)
     if lines:
         return "\n".join(lines) + "\n\n" + text
     return text

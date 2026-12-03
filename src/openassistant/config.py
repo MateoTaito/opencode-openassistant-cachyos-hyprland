@@ -41,6 +41,8 @@ class AssistantConfig:
     max_lines: int = 2
     max_chars: int = 240
     language: str = "es"
+    executive_mode: bool = True
+    end_marker: str = "Cambio."
     session_title: str = "OpenAssistant"
     steps: int = 24
     response_timeout_s: int = 300
@@ -83,6 +85,15 @@ class VoiceConfig:
 
 
 @dataclass(slots=True)
+class MemoryConfig:
+    enabled: bool = True
+    auto_save: bool = True
+    save_searches: bool = True
+    max_entries: int = 200
+    context_entries: int = 4
+
+
+@dataclass(slots=True)
 class PrivacyConfig:
     log_prompts: bool = False
     keep_audio: bool = False
@@ -104,6 +115,7 @@ class Config:
     server: ServerConfig = field(default_factory=ServerConfig)
     screen: ScreenConfig = field(default_factory=ScreenConfig)
     voice: VoiceConfig = field(default_factory=VoiceConfig)
+    memory: MemoryConfig = field(default_factory=MemoryConfig)
     privacy: PrivacyConfig = field(default_factory=PrivacyConfig)
     hotkeys: HotkeysConfig = field(default_factory=HotkeysConfig)
 
@@ -131,6 +143,8 @@ DEFAULTS: dict[str, Any] = {
         "max_lines": 2,
         "max_chars": 240,
         "language": "es",
+        "executive_mode": True,
+        "end_marker": "Cambio.",
         "session_title": "OpenAssistant",
         "steps": 24,
         "response_timeout_s": 300,
@@ -161,6 +175,13 @@ DEFAULTS: dict[str, Any] = {
         "wake_word_required": False,
         "wake_followup_seconds": 0,
     },
+    "memory": {
+        "enabled": True,
+        "auto_save": True,
+        "save_searches": True,
+        "max_entries": 200,
+        "context_entries": 4,
+    },
     "privacy": {"log_prompts": False, "keep_audio": False},
     "hotkeys": {
         "screen": "ALT+X",
@@ -185,6 +206,7 @@ def load_config(path: Path | None = None) -> Config:
         server=ServerConfig(**data["server"]),
         screen=ScreenConfig(**data["screen"]),
         voice=VoiceConfig(**data["voice"]),
+        memory=MemoryConfig(**data["memory"]),
         privacy=PrivacyConfig(**data["privacy"]),
         hotkeys=HotkeysConfig(**data["hotkeys"]),
     )
@@ -217,6 +239,8 @@ workdir = "~"
 max_lines = 2
 max_chars = 240
 language = "es"
+executive_mode = true
+end_marker = "Cambio."
 session_title = "OpenAssistant"
 steps = 24
 response_timeout_s = 300
@@ -248,6 +272,13 @@ vad_silence_ms = 700
 vad_threshold = 300
 pause_while_speaking = true
 sample_rate = 16000
+
+[memory]
+enabled = true
+auto_save = true
+save_searches = true
+max_entries = 200
+context_entries = 4
 
 [privacy]
 log_prompts = false

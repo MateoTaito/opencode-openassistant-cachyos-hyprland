@@ -125,12 +125,22 @@ def launch(app: DesktopApp) -> int:
             args = [terminal, "-e", *args]
     command = " ".join(shlex.quote(part) for part in args)
     if shutil.which("hyprctl"):
-        result = subprocess.run(["hyprctl", "dispatch", "exec", "--", command], capture_output=True, text=True)
+        # La app no debe heredar la tubería del shell que invocó al agente:
+        # si no, `| tail` o el propio tool quedan esperando a que cierre.
+        detached = command + " >/dev/null 2>&1 &"
+        result = subprocess.run(["hyprctl", "dispatch", "exec", "--", detached], capture_output=True, text=True)
         if result.returncode == 0:
             print(f"Lanzado: {app.name}")
             return 0
     try:
-        subprocess.Popen(args, start_new_session=True, close_fds=True)
+        subprocess.Popen(
+            args,
+            start_new_session=True,
+            close_fds=True,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
     except OSError as exc:
         print(f"No se pudo lanzar {app.name}: {exc}", file=sys.stderr)
         return 1

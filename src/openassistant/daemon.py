@@ -16,6 +16,7 @@ from typing import Any
 from aiohttp import web
 
 from .config import Config, RUNTIME_DIR, ensure_dirs, load_config
+from .memory import MemoryStore, extract_memories_from_messages, extract_paths_from_text, is_action_prompt
 from .opencode import OpenCodeClient, OpenCodeError
 from .screenshot import capture_screen, cleanup_screenshots, prompt_with_context
 from .state import EventBus, State
@@ -111,7 +112,10 @@ class Assistant:
         self._mic_paused_by_work = False
         self._mic_active_for_permission = False
         self._prompt_tasks: set[asyncio.Task[None]] = set()
+        self._turn_started_ms = 0
+        self._turn_prompt = ""
         self.voice: VoiceEngine | None = None
+        self.memory = MemoryStore(max_entries=cfg.memory.max_entries)
 
     async def start(self) -> None:
         await self.client.start()
@@ -234,6 +238,8 @@ class Assistant:
             self.state.permission = None
             self._pending_permission = None
             self._last_reject = False
+            self._turn_started_ms = int(time.time() * 1000)
+            self._turn_prompt = text
             self._publish_state()
             screenshot: Path | None = None
             try:
@@ -245,7 +251,10 @@ class Assistant:
                 files = None
                 if screenshot is not None:
                     files = [{"uri": screenshot.as_uri(), "name": "screenshot.jpg"}]
-                prompt = prompt_with_context(text, screenshot, self.cfg)
+                memory_context = ""
+                if self.cfg.memory.enabled:
+                    memory_context = self.memory.context_for(text, limit=self.cfg.memory.context_entries)
+                prompt = prompt_with_context(text, screenshot, self.cfg, extra_context=memory_context)
                 await self.client.prompt(prompt, files)
                 try:
                     await asyncio.wait_for(self._turn_done.wait(), timeout=self.cfg.assistant.response_timeout_s)
@@ -294,7 +303,19 @@ class Assistant:
         if speak_enabled:
             asyncio.create_task(self.voice.speak(message))
 
+    def _apply_executive_marker(self, text: str) -> str:
+        if not self.cfg.assistant.executive_mode:
+            return text
+        stripped = text.rstrip()
+        if not stripped or stripped.endswith("?"):
+            return stripped
+        if re.search(r"\bcambio\.?\s*$", stripped, re.I):
+            return stripped
+        marker = self.cfg.assistant.end_marker.strip()
+        return f"{stripped} {marker}" if marker else stripped
+
     async def _finish_turn(self, text: str) -> None:
+        text = self._apply_executive_marker(text)
         short, full, truncated = shorten(
             text,
             self.cfg.assistant.max_lines,
@@ -323,6 +344,34 @@ class Assistant:
         self._turn_done.set()
         if speak:
             asyncio.create_task(self.voice.speak(short))
+        if self.cfg.memory.enabled and self.cfg.memory.auto_save:
+            asyncio.create_task(self._remember_turn(full, self._turn_started_ms, self._turn_prompt))
+
+    async def _remember_turn(self, final_text: str, started_ms: int, prompt: str) -> None:
+        if not is_action_prompt(prompt):
+            return
+        try:
+            messages = await self.client.messages(limit=40)
+            candidates = extract_memories_from_messages(
+                messages,
+                started_ms,
+                save_searches=self.cfg.memory.save_searches,
+            )
+            candidates.extend(extract_paths_from_text(final_text))
+            seen: set[tuple[str, str]] = set()
+            for kind, value, label in candidates:
+                key = (kind, value)
+                if key in seen:
+                    continue
+                seen.add(key)
+                try:
+                    self.memory.add(kind, value, label=label, source="auto")
+                except ValueError:
+                    continue
+            if seen:
+                LOG.info("Memoria actualizada: %s entradas", len(seen))
+        except Exception:
+            LOG.exception("No se pudo actualizar la memoria")
 
     async def _run_events(self) -> None:
         while not self._stopping:
