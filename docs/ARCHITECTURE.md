@@ -97,6 +97,7 @@ Endpoints:
 |---|---|---|
 | GET | `/health` | Comprobación sin auth |
 | GET | `/state` | Estado actual |
+| GET | `/hotkeys` | Atajos de `[hotkeys]` para el botón Macros |
 | GET | `/events` | SSE para el plugin |
 | POST | `/ask` | Encolar consulta |
 | POST | `/explain` | Pedir explicación larga |
@@ -110,7 +111,10 @@ Endpoints:
 
 El plugin lee `bridge.json`, se suscribe a `/events` y publica un único estado
 compartido en `noctalia.state` (`oa`). El widget pinta los puntos; el panel
-renderiza respuestas y permisos.
+renderiza respuestas y permisos. Al desplegar **Macros**, el panel hace una
+petición autenticada a `/hotkeys`; el daemon lee la configuración actual y
+devuelve los seis atajos con los valores predeterminados para los que no se
+hayan personalizado.
 
 ## Captura
 

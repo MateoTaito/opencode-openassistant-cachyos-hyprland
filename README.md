@@ -51,6 +51,11 @@ Probado en:
 
 ## Atajos
 
+Abre el panel con `Alt+Z` y pulsa **Macros**, junto a **Enviar**, para ver tus
+seis atajos y sus acciones. Pulsa **Macros** de nuevo para ocultar la lista.
+El panel muestra las combinaciones de la sección `[hotkeys]` de tu configuración;
+estos son los valores predeterminados:
+
 | Atajo | Acción |
 |---|---|
 | `Alt+X` | Captura de pantalla on/off (punto rojo) |
@@ -63,11 +68,12 @@ Probado en:
 El panel también incluye botones de volumen (voz/texto) y refresh (reiniciar
 contexto) equivalentes a `Alt+V` y `Alt+B`.
 
-Los atajos se generan en `~/.config/hypr/config/openassistant.lua` desde
-`~/.config/openassistant/config.toml` con:
+Si cambias los atajos en `~/.config/openassistant/config.toml`, vuelve a generar
+`~/.config/hypr/config/openassistant.lua` y recarga Hyprland para aplicarlos:
 
 ```bash
 openassistant render-binds
+hyprctl reload
 ```
 
 ## Instalación

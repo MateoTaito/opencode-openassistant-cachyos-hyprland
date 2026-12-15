@@ -11,6 +11,16 @@ local open_count = 0
 local input_generation = 0
 local draft = ""
 local local_error = ""
+local macros = nil
+
+local macro_actions = {
+  { key = "screen", label = "Activar o desactivar la captura de pantalla" },
+  { key = "panel", label = "Abrir o cerrar este panel" },
+  { key = "mic", label = "Activar o desactivar el micrófono" },
+  { key = "voice", label = "Activar o desactivar las respuestas habladas" },
+  { key = "reset", label = "Iniciar una conversación nueva" },
+  { key = "interrupt", label = "Interrumpir la consulta o la voz" },
+}
 
 local function trim(value)
   return (tostring(value or ""):gsub("^%s+", ""):gsub("%s+$", ""))
@@ -127,6 +137,26 @@ local function question_buttons()
   })
 end
 
+local function macro_list()
+  if not macros.hotkeys then
+    return ui.label({ text = macros.error or "Cargando atajos…", fontSize = 13, color = "on_surface_variant" })
+  end
+
+  local rows = {}
+  for _, action in ipairs(macro_actions) do
+    local binding = trim(macros.hotkeys[action.key]):gsub("%s*%+%s*", " + ")
+    if binding == "" then
+      binding = "Sin asignar"
+    end
+    table.insert(rows, ui.label({
+      text = binding .. " — " .. action.label,
+      fontSize = 13,
+      color = "on_surface",
+    }))
+  end
+  return ui.column({ gap = 4 }, rows)
+end
+
 local function render()
   dirty = false
   local header = ui.row({ align = "center", gap = 6 }, {
@@ -151,6 +181,10 @@ local function render()
       }),
     }),
   }
+
+  if macros then
+    table.insert(body, 2, macro_list())
+  end
 
   local permission = permission_buttons()
   if permission ~= nil then
@@ -180,6 +214,11 @@ local function render()
       flexGrow = 1,
     }),
     ui.button({ text = "Enviar", onClick = "onSend", enabled = state.permission == nil }),
+    ui.button({
+      text = "Macros",
+      tooltip = macros and "Ocultar atajos" or "Mostrar atajos",
+      onClick = "onToggleMacros",
+    }),
   }))
 
   panel.render(ui.column({ flexGrow = 1, gap = 10 }, body))
@@ -243,11 +282,44 @@ end)
 function onOpen(_context)
   open_count = open_count + 1
   local_error = ""
+  macros = nil
   panel_open = true
   sync(noctalia.state.get("oa"))
   refresh_state()
   dirty = true
   render()
+end
+
+function onToggleMacros()
+  if macros then
+    macros = nil
+    render()
+    return
+  end
+
+  local view = {}
+  macros = view
+  render()
+  local accepted = api.get("/hotkeys", function(res)
+    if macros ~= view or not panel_open then
+      return
+    end
+    local body = res and res.ok and res.body
+    if type(body) == "string" then
+      local ok, decoded = pcall(noctalia.json.decode, body)
+      body = ok and decoded
+    end
+    if type(body) == "table" and type(body.data) == "table" then
+      view.hotkeys = body.data
+    else
+      view.error = "No se pudieron cargar los atajos."
+    end
+    render()
+  end)
+  if not accepted and not view.error and not view.hotkeys then
+    view.error = "No se pudieron cargar los atajos."
+    render()
+  end
 end
 
 function onToggleVoice()

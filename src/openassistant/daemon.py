@@ -10,6 +10,7 @@ import shlex
 import signal
 import sys
 import time
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
@@ -935,6 +936,9 @@ def make_app(assistant: Assistant, token: str) -> web.Application:
     async def state(_: web.Request) -> web.Response:
         return web.json_response({"ok": True, "data": assistant.state.snapshot()})
 
+    async def hotkeys(_: web.Request) -> web.Response:
+        return web.json_response({"ok": True, "data": asdict(load_config().hotkeys)})
+
     async def events(request: web.Request) -> web.StreamResponse:
         response = web.StreamResponse(
             headers={
@@ -1040,6 +1044,7 @@ def make_app(assistant: Assistant, token: str) -> web.Application:
 
     app.router.add_get("/health", health)
     app.router.add_get("/state", state)
+    app.router.add_get("/hotkeys", hotkeys)
     app.router.add_get("/events", events)
     app.router.add_post("/ask", ask)
     app.router.add_post("/explain", explain)

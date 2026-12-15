@@ -6,7 +6,9 @@ Este plugin aporta la interfaz de OpenAssistant dentro de Noctalia:
   azul = micrófono activo.
 - `panel`: panel flotante arriba a la derecha para consultas de texto y
   permisos. Se abre con `Alt+Z` o con `noctalia msg panel-toggle
-  mateotaito/openassistant:panel`.
+  mateotaito/openassistant:panel`. El botón **Macros**, junto a **Enviar**,
+  muestra u oculta los atajos configurados. El panel los consulta al desplegar
+  la lista, por lo que el daemon debe estar activo.
 - `bridge`: servicio sin interfaz que se suscribe al SSE del daemon local y
   comparte el estado `oa` con el widget y el panel.
 
