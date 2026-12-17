@@ -80,6 +80,23 @@ class OpenCodeClient:
         return ((result.stdout or "") + "\n" + (result.stderr or "")).strip()
 
     @classmethod
+    def reload_config(cls, timeout: float = 20) -> None:
+        try:
+            result = subprocess.run(
+                [cls._opencode_binary(), "reload"],
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+                check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            LOG.warning("No se pudo recargar OpenCode: %s", exc)
+            return
+        if result.returncode != 0:
+            detail = ((result.stdout or "") + "\n" + (result.stderr or "")).strip()
+            LOG.warning("No se pudo recargar OpenCode: %s", detail[:300])
+
+    @classmethod
     def _discover_url(cls) -> str:
         output = cls._run_service_command("status", timeout=10)
         match = SERVICE_STATUS_RE.search(output)
@@ -109,6 +126,14 @@ class OpenCodeClient:
         auth = aiohttp.BasicAuth("opencode", self.password)
         self._session = aiohttp.ClientSession(auth=auth, timeout=aiohttp.ClientTimeout(total=None))
         await self.ensure_session()
+
+    def set_model(self, model: tuple[str, str, str | None]) -> None:
+        self.provider_id, self.model_id, self.variant = model
+
+    async def models(self, timeout: float = 15) -> list[dict[str, Any]]:
+        response = await self.request("GET", "/api/model", timeout=timeout)
+        data = response.get("data", response) if isinstance(response, dict) else response
+        return [item for item in data if isinstance(item, dict)] if isinstance(data, list) else []
 
     async def close(self) -> None:
         if self._session is not None:

@@ -19,6 +19,7 @@ class State:
     tts_active: bool = False
     session_id: str = ""
     model: str = ""
+    model_name: str = ""
     answer: str = ""
     full_answer: str = ""
     truncated: bool = False

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import os
+import re
+import tempfile
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -228,6 +230,70 @@ def load_config(path: Path | None = None) -> Config:
     if cfg.notes.stale_days < 1:
         raise ValueError("notes.stale_days must be >= 1")
     return cfg
+
+
+_MODEL_VALUE_RE = re.compile(
+    r"^[A-Za-z0-9._-]+/[A-Za-z0-9._:-]+(?:#[A-Za-z0-9._-]+)?$"
+)
+_SECTION_RE = re.compile(r"^\s*\[\s*([^\[\]]+?)\s*\]\s*(?:#.*)?$")
+_MODEL_LINE_RE = re.compile(r"^(\s*)model\s*=")
+
+
+def write_model_config(value: str, path: Path | None = None) -> Path:
+    """Actualiza solo assistant.model en config.toml, conservando el resto."""
+    if not _MODEL_VALUE_RE.fullmatch(value):
+        raise ValueError(f"modelo inválido: {value!r}")
+    config_path = (path or CONFIG_PATH).expanduser()
+    try:
+        text = config_path.read_text()
+    except FileNotFoundError:
+        text = EXAMPLE_CONFIG
+    lines = text.splitlines(keepends=True)
+    section = ""
+    assistant_start: int | None = None
+    replaced = False
+    for index, line in enumerate(lines):
+        section_match = _SECTION_RE.match(line.rstrip("\r\n"))
+        if section_match:
+            section = section_match.group(1).strip()
+            if section == "assistant" and assistant_start is None:
+                assistant_start = index
+            continue
+        if section != "assistant":
+            continue
+        model_match = _MODEL_LINE_RE.match(line)
+        if model_match:
+            newline = line[len(line.rstrip("\r\n")):] or "\n"
+            lines[index] = f'{model_match.group(1)}model = "{value}"{newline}'
+            replaced = True
+            break
+    if not replaced:
+        if assistant_start is None:
+            if lines and not lines[-1].endswith(("\n", "\r")):
+                lines[-1] += "\n"
+            lines.extend(["\n[assistant]\n", f'model = "{value}"\n'])
+        else:
+            header = lines[assistant_start]
+            newline = header[len(header.rstrip("\r\n")):] or "\n"
+            if not header.endswith(("\n", "\r")):
+                lines[assistant_start] = header + newline
+            lines.insert(assistant_start + 1, f'model = "{value}"{newline}')
+
+    config_path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        mode = config_path.stat().st_mode & 0o777
+    except OSError:
+        mode = 0o600
+    fd, tmp_name = tempfile.mkstemp(prefix=config_path.name + ".", dir=config_path.parent)
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as handle:
+            handle.write("".join(lines))
+        os.chmod(tmp_path, mode)
+        os.replace(tmp_path, config_path)
+    finally:
+        tmp_path.unlink(missing_ok=True)
+    return config_path
 
 
 def ensure_dirs() -> None:

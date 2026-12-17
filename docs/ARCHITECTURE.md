@@ -45,8 +45,13 @@ bucle de eco. Al terminar, vuelve a escuchar.
 ## Sesión de OpenCode
 
 - Se crea una sola sesión con título `OpenAssistant`, `agent: openassistant`,
-  `directory: /home/mts`, `model: {providerID: opencode-go,
-  id: deepseek-v4.1-flash, variant: low}` y `steps: 24`.
+  `directory: /home/mts`, el modelo de `[assistant] model` y `steps: 24`.
+- Al cambiar el modelo desde el panel se consulta `/api/model` de OpenCode, se
+  elige la variante de menor razonamiento disponible (`none`, `minimal`, `low`,
+  `medium`, `high`, `xhigh`, `max`), se actualiza `config.toml` y el agente
+  instalado, se recarga OpenCode y se recrea la sesión (se pierde el contexto).
+  El nombre visible se guarda en `state.model_name` y se propaga por SSE al
+  panel y a la barra.
 - El ID se guarda en `~/.local/state/openassistant/session.json`.
 - La sesión se archiva al crearla (`archived: true`) para que no aparezca en la
   lista normal de OpenCode; la API y los prompts siguen funcionando.
@@ -96,8 +101,10 @@ Endpoints:
 | Método | Ruta | Uso |
 |---|---|---|
 | GET | `/health` | Comprobación sin auth |
-| GET | `/state` | Estado actual |
+| GET | `/state` | Estado actual (incluye `model` y `model_name`) |
 | GET | `/hotkeys` | Atajos de `[hotkeys]` para el botón Macros |
+| GET | `/models` | Modelos activos con su variante mínima y el índice actual |
+| POST | `/model` | Cambiar modelo (`provider`, `id`); reinicia la sesión |
 | GET | `/events` | SSE para el plugin |
 | POST | `/ask` | Encolar consulta |
 | POST | `/explain` | Pedir explicación larga |
@@ -110,11 +117,13 @@ Endpoints:
 | POST | `/interrupt` | Interrumpir |
 
 El plugin lee `bridge.json`, se suscribe a `/events` y publica un único estado
-compartido en `noctalia.state` (`oa`). El widget pinta los puntos; el panel
-renderiza respuestas y permisos. Al desplegar **Macros**, el panel hace una
-petición autenticada a `/hotkeys`; el daemon lee la configuración actual y
-devuelve los seis atajos con los valores predeterminados para los que no se
-hayan personalizado.
+compartido en `noctalia.state` (`oa`). El widget pinta los puntos y el nombre
+del modelo; el panel renderiza respuestas, permisos y el selector de modelo. Al
+desplegar **Macros**, el panel hace una petición autenticada a `/hotkeys`; el
+daemon lee la configuración actual y devuelve los seis atajos con los valores
+predeterminados para los que no se hayan personalizado. Al desplegar el modelo,
+el panel consulta `/models` y, al elegir, llama a `/model`; el daemon rechaza el
+cambio mientras hay trabajo o un permiso pendiente.
 
 ## Captura
 

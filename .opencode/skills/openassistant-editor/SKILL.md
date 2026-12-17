@@ -26,7 +26,8 @@ Trabaja siempre desde `$REPO` y luego sincroniza.
 
 | Archivo | Función |
 |---|---|
-| `src/openassistant/config.py` | Defaults y esquema de `config.toml` |
+| `src/openassistant/config.py` | Defaults, esquema y escritura de `config.toml` |
+| `src/openassistant/models.py` | Modelos disponibles y elección de variante mínima |
 | `src/openassistant/daemon.py` | Estado, cola, micrófono, permisos, spinner, Alt+N |
 | `src/openassistant/opencode.py` | Descubrimiento/arranque de OpenCode, sesión y SSE |
 | `src/openassistant/voice.py` | VAD, Whisper, Piper, pausa/reanudación del micrófono |
@@ -63,6 +64,8 @@ Instalación real:
 7. Si cambias el prompt o permisos del agente, prueba una operación real de
    lectura, una edición y un comando bloqueado.
 8. No reinicies el equipo para probar cambios. Usa `systemctl --user restart`.
+9. Después de cada cambio, sincroniza la instalación real y refléjalo en el
+   remoto con commit, tag y release (ver sección Release).
 
 ## Flujo estándar de cambio
 
@@ -124,6 +127,14 @@ Reglas:
   `openassistantd`.
 - `assistant.model` usa `proveedor/modelo#variante`. DeepSeek V4.1 Flash 1017
   solo ofrece `low`, `high` y `max`; **`none` no existe** para ese modelo.
+- El selector del panel (`Alt+Z`) lista los modelos activos de `/api/model` y
+  elige siempre la variante de menor razonamiento (`none`, `minimal`, `low`,
+  `medium`, `high`, `xhigh`, `max`; sin variante si el modelo no ofrece). Al
+  elegir actualiza `config.toml` y el agente instalado, recarga OpenCode y
+  reinicia la sesión; no está permitido mientras el asistente trabaja o espera
+  permiso.
+- La barra muestra el nombre del modelo (`state.model_name`) junto a los dos
+  círculos (pantalla/micrófono).
 - `hotkeys.interrupt` controla `Alt+N`; `reset` controla `Alt+B`; `voice`
   controla `Alt+V`; `mic` controla `Alt+C`; `screen` controla `Alt+X`.
 - `voice.tts_voice` debe tener el formato `locale-hablante-calidad` que usa
@@ -132,6 +143,20 @@ Reglas:
 ## Recetas
 
 ### Cambiar modelo
+
+Desde el panel: `Alt+Z` → pulsa el nombre del modelo junto a **OpenAssistant**
+→ elige uno de la lista. El daemon consulta `/api/model`, aplica la variante de
+menor razonamiento de ese modelo, escribe `assistant.model` en
+`~/.config/openassistant/config.toml`, actualiza el agente instalado, ejecuta
+`opencode reload` y recrea la sesión (se pierde el contexto). Verifica:
+
+```bash
+openassistant status | jq '{model,model_name,session_id}'
+curl -sS -H "Authorization: Bearer $(jq -r .token "$XDG_RUNTIME_DIR/openassistant/bridge.json")" \
+  "$(jq -r .url "$XDG_RUNTIME_DIR/openassistant/bridge.json")/models" | jq
+```
+
+También puedes hacerlo a mano:
 
 ```bash
 # editar ~/.config/openassistant/config.toml
@@ -272,8 +297,8 @@ Permisos actuales: `shell *` permitido salvo `sudo`, `su`, `doas`, `pkexec`,
 
 ### Editar el plugin Noctalia
 
-- `plugin/dots.luau`: círculos rojo/azul y spinner de trabajo.
-- `plugin/panel.luau`: panel Alt+Z, estado, permisos y botones.
+- `plugin/dots.luau`: círculos rojo/azul, spinner de trabajo y nombre del modelo.
+- `plugin/panel.luau`: panel Alt+Z, estado, permisos, selector de modelo y botones.
 - `plugin/bridge.luau`: SSE del daemon y estado compartido `oa`.
 - `plugin/lib/api.luau`: helper HTTP/SSE.
 
@@ -323,6 +348,8 @@ Campos que el plugin consume desde `noctalia.state` (`oa`):
 | `mic_enabled` | Captura activa ahora (no preferencia histórica) |
 | `voice_reply_enabled` | Alt+V: respuestas habladas on/off |
 | `screen_enabled` | Alt+X: captura on/off |
+| `model` | Modelo configurado (`proveedor/modelo#variante`) |
+| `model_name` | Nombre visible del modelo en panel y barra |
 | `permission` | Permiso pendiente, si existe |
 | `answer`, `streaming`, `error` | Texto para el panel |
 
@@ -350,6 +377,10 @@ Checklist manual:
 - [ ] `Alt+B` crea una sesión nueva sin contexto.
 - [ ] `Alt+N` interrumpe un prompt y reactiva el micrófono.
 - [ ] `Alt+Z` abre el panel.
+- [ ] El nombre del modelo aparece junto a **OpenAssistant** y junto a los dos
+      círculos de la barra.
+- [ ] El selector de modelo lista los modelos disponibles y cambia usando la
+      variante de menor razonamiento (reinicia la conversación).
 - [ ] Al enviar un prompt aparecen spinner y micrófono pausado.
 - [ ] El spinner desaparece después del TTS.
 - [ ] El micrófono vuelve solo tras terminar.
@@ -359,7 +390,7 @@ Checklist manual:
 
 ## Release
 
-Si el cambio va al repo público:
+Siempre que haya cambios en el repo (mantener el remoto al día):
 
 1. Actualiza versión en `pyproject.toml`, `src/openassistant/__init__.py`,
    `src/openassistant/cli.py` y `plugin/plugin.toml`.

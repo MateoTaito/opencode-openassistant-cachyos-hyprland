@@ -12,6 +12,13 @@ local input_generation = 0
 local draft = ""
 local local_error = ""
 local macros = nil
+local model_picker_open = false
+local model_models = nil
+local model_current_index = 0
+local model_error = ""
+local model_loading = false
+local model_switching = false
+local model_request_id = 0
 
 local macro_actions = {
   { key = "screen", label = "Activar o desactivar la captura de pantalla" },
@@ -21,6 +28,7 @@ local macro_actions = {
   { key = "reset", label = "Iniciar una conversación nueva" },
   { key = "interrupt", label = "Interrumpir la consulta o la voz" },
 }
+local MAX_MODEL_LABEL_CHARS = 20
 
 local function trim(value)
   return (tostring(value or ""):gsub("^%s+", ""):gsub("%s+$", ""))
@@ -39,6 +47,8 @@ local function state_signature()
     tostring(state.truncated),
     tostring(state.voice_reply_enabled),
     tostring(state.voice_online),
+    tostring(state.model or ""),
+    tostring(state.model_name or ""),
     tostring(permission and (permission.id or true) or false),
     tostring(question and (question.kind or true) or false),
     tostring(question and question.text or ""),
@@ -137,6 +147,84 @@ local function question_buttons()
   })
 end
 
+local function truncate_model_label(text)
+  if #text <= MAX_MODEL_LABEL_CHARS then
+    return text
+  end
+  local cut = text:sub(1, MAX_MODEL_LABEL_CHARS - 3):gsub("%s+$", "")
+  return cut .. "..."
+end
+
+local function model_label()
+  local name = state.model_name
+  if type(name) == "string" and name ~= "" then
+    return truncate_model_label(name)
+  end
+  local raw = state.model
+  if type(raw) == "string" and raw ~= "" then
+    return truncate_model_label(raw:match("^[^/]+/([^#]+)") or raw)
+  end
+  return "Modelo"
+end
+
+local function model_picker_view()
+  local children = {
+    ui.label({ text = "Elegir modelo", fontSize = 13, fontWeight = "semibold", color = "on_surface" }),
+    ui.label({
+      text = "Se usa la variante de menor razonamiento disponible. Al cambiar se reinicia la conversación.",
+      fontSize = 12,
+      color = "on_surface_variant",
+    }),
+  }
+  if model_error ~= "" then
+    table.insert(children, ui.label({ text = model_error, fontSize = 12, color = "error" }))
+  end
+  if model_loading then
+    table.insert(children, ui.label({ text = "Cargando modelos…", fontSize = 12, color = "on_surface_variant" }))
+  elseif model_models then
+    local options = {}
+    for _, item in ipairs(model_models) do
+      table.insert(options, tostring(item.label or item.name or item.id or "?"))
+    end
+    local selected = model_current_index
+    if selected < 0 or selected >= #model_models then
+      selected = 0
+    end
+    table.insert(children, ui.select({
+      key = "model-select",
+      options = options,
+      selectedIndex = selected,
+      placeholder = #options == 0 and "Sin modelos disponibles" or "Selecciona un modelo",
+      enabled = not model_switching and #options > 0,
+      onChange = "onModelSelected",
+    }))
+    local chosen = model_models[selected + 1]
+    if chosen then
+      local detail = tostring(chosen.provider or "") .. "/" .. tostring(chosen.id or "")
+      if chosen.variant and chosen.variant ~= "" then
+        detail = detail .. "#" .. tostring(chosen.variant)
+      end
+      table.insert(children, ui.label({
+        text = "Usando: " .. detail,
+        fontSize = 11,
+        color = "on_surface_variant",
+      }))
+    end
+    if model_switching then
+      table.insert(children, ui.label({ text = "Cambiando modelo…", fontSize = 12, color = "on_surface_variant" }))
+    end
+  end
+  return ui.column({ gap = 6 }, children)
+end
+
+local function close_model_picker()
+  model_picker_open = false
+  model_models = nil
+  model_error = ""
+  model_loading = false
+  model_request_id = model_request_id + 1
+end
+
 local function macro_list()
   if not macros.hotkeys then
     return ui.label({ text = macros.error or "Cargando atajos…", fontSize = 13, color = "on_surface_variant" })
@@ -159,16 +247,27 @@ end
 
 local function render()
   dirty = false
-  local header = ui.row({ align = "center", gap = 6 }, {
-    ui.label({ text = "OpenAssistant", fontSize = 16, fontWeight = "bold", color = "on_surface", flexGrow = 1 }),
-    ui.label({ text = status_text(), fontSize = 12, color = "on_surface_variant" }),
-    ui.button({
-      glyph = state.voice_reply_enabled == false and "volume-off" or "volume",
-      tooltip = "Alt+V: respuestas habladas on/off",
-      onClick = "onToggleVoice",
+  local header = ui.column({ gap = 4 }, {
+    ui.row({ align = "center", gap = 6 }, {
+      ui.label({ text = "OpenAssistant", fontSize = 16, fontWeight = "bold", color = "on_surface" }),
+      ui.button({
+        text = model_label(),
+        fontSize = 12,
+        controlSize = "sm",
+        selected = model_picker_open,
+        tooltip = "Cambiar modelo (reinicia la conversación)",
+        onClick = "onToggleModels",
+      }),
+      ui.spacer({ flexGrow = 1 }),
+      ui.button({
+        glyph = state.voice_reply_enabled == false and "volume-off" or "volume",
+        tooltip = "Alt+V: respuestas habladas on/off",
+        onClick = "onToggleVoice",
+      }),
+      ui.button({ glyph = "refresh", tooltip = "Alt+B: reiniciar el contexto", onClick = "onReset" }),
+      ui.button({ glyph = "x", onClick = "onClose" }),
     }),
-    ui.button({ glyph = "refresh", tooltip = "Alt+B: reiniciar el contexto", onClick = "onReset" }),
-    ui.button({ glyph = "x", onClick = "onClose" }),
+    ui.label({ text = status_text(), fontSize = 12, color = "on_surface_variant" }),
   })
 
   local body = {
@@ -184,6 +283,8 @@ local function render()
 
   if macros then
     table.insert(body, 2, macro_list())
+  elseif model_picker_open then
+    table.insert(body, 2, model_picker_view())
   end
 
   local permission = permission_buttons()
@@ -283,6 +384,8 @@ function onOpen(_context)
   open_count = open_count + 1
   local_error = ""
   macros = nil
+  model_switching = false
+  close_model_picker()
   panel_open = true
   sync(noctalia.state.get("oa"))
   refresh_state()
@@ -290,13 +393,97 @@ function onOpen(_context)
   render()
 end
 
+local function load_models()
+  model_request_id = model_request_id + 1
+  local request_id = model_request_id
+  model_loading = true
+  model_error = ""
+  local accepted = api.get("/models", function(res)
+    if request_id ~= model_request_id or not panel_open or not model_picker_open then
+      return
+    end
+    model_loading = false
+    local body = res and res.ok and res.body
+    if type(body) == "string" then
+      local ok, decoded = pcall(noctalia.json.decode, body)
+      body = ok and decoded
+    end
+    local data = type(body) == "table" and (body.data or body) or nil
+    if type(data) == "table" and type(data.models) == "table" then
+      model_models = data.models
+      model_current_index = tonumber(data.current_index) or -1
+      if type(data.model_name) == "string" and data.model_name ~= "" then
+        state.model_name = data.model_name
+      end
+    else
+      model_error = api.error_text(res) or "No se pudieron cargar los modelos."
+    end
+    render()
+  end)
+  if not accepted and model_loading and model_error == "" then
+    model_loading = false
+    model_error = "No se pudieron cargar los modelos."
+    render()
+  end
+end
+
+function onToggleModels()
+  if model_switching then
+    return
+  end
+  if model_picker_open then
+    close_model_picker()
+    render()
+    return
+  end
+  macros = nil
+  model_picker_open = true
+  model_models = nil
+  model_current_index = 0
+  model_error = ""
+  model_loading = true
+  render()
+  load_models()
+end
+
+function onModelSelected(index, _text)
+  local selected = tonumber(index)
+  if not model_models or selected == nil then
+    return
+  end
+  local choice = model_models[selected + 1]
+  if not choice or selected == model_current_index then
+    return
+  end
+  local previous = model_current_index
+  model_current_index = selected
+  model_switching = true
+  model_error = ""
+  render()
+  api.post("/model", { provider = choice.provider, id = choice.id }, function(res)
+    model_switching = false
+    if not res or not res.ok then
+      model_current_index = previous
+      model_error = api.error_text(res) or "No se pudo cambiar el modelo."
+      render()
+      return
+    end
+    close_model_picker()
+    refresh_state()
+    render()
+  end)
+end
+
 function onToggleMacros()
+  if model_switching then
+    return
+  end
   if macros then
     macros = nil
     render()
     return
   end
-
+  close_model_picker()
   local view = {}
   macros = view
   render()
@@ -354,6 +541,7 @@ end
 
 function onClose()
   panel_open = false
+  model_request_id = model_request_id + 1
   panel.close()
 end
 

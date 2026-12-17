@@ -178,6 +178,9 @@ class PermissionTests(unittest.IsolatedAsyncioTestCase):
             await assistant._reload_config_if_needed()
         assistant.reset_session.assert_awaited_once()
         self.assertEqual(assistant.state.model, "opencode-go/hy4-flash#none")
+        self.assertEqual(assistant.client.provider_id, "opencode-go")
+        self.assertEqual(assistant.client.model_id, "hy4-flash")
+        self.assertEqual(assistant.client.variant, "none")
 
     async def test_permission_already_gone_clears_local_state(self):
         assistant = Assistant(Config())

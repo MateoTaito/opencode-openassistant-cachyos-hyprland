@@ -22,8 +22,12 @@ Probado en:
 - Añade **dos círculos** en la barra de Noctalia, junto al grupo de rendimiento:
   - **Rojo**: captura de pantalla habilitada.
   - **Azul**: micrófono activo.
+  - Junto a ellos se muestra el **nombre del modelo** que está usando OpenAssistant.
 - **Alt+X** activa/desactiva la captura de pantalla.
 - **Alt+Z** abre un panel pequeño arriba a la derecha para consultas de texto.
+  Junto a **OpenAssistant** se muestra el modelo actual; al pulsarlo se abre un
+  selector con los modelos disponibles de OpenCode, siempre en la variante de
+  menor razonamiento posible.
 - **Alt+C** activa/desactiva el micrófono.
 - **Alt+V** desactiva las respuestas habladas; sigues pudiendo hablar y el
   asistente responde solo en el panel.
@@ -126,6 +130,15 @@ openassistant doctor
 Desde el panel (`Alt+Z`) escribe la pregunta y pulsa Enter. La respuesta se
 queda en el panel y se lee en voz alta.
 
+Para cambiar de modelo, pulsa el nombre del modelo junto a **OpenAssistant** y
+elige otro en la lista. El selector muestra todos los modelos activos de
+OpenCode usando la variante de menor razonamiento disponible (`none`, `minimal`,
+`low`, etc.; si un modelo no ofrece variantes se usa tal cual). Al cambiarlo se
+actualizan `[assistant] model` en tu configuración y el agente instalado, se
+recarga OpenCode y se crea una sesión nueva, por lo que se pierde el contexto de
+la conversación. No se puede cambiar mientras el asistente está trabajando o
+esperando un permiso.
+
 ## Configuración
 
 Archivo: `~/.config/openassistant/config.toml`
@@ -179,12 +192,19 @@ reset = "ALT+B"
 interrupt = "ALT+N"
 ```
 
-Para cambiar de modelo o de atajos: edita el archivo, reinicia el servicio y
-regenera los binds.
+Para cambiar de modelo puedes usar el selector del panel (`Alt+Z`) o editar el
+archivo manualmente. Si lo editas a mano, aplica el cambio con:
 
 ```bash
 openassistant render-agent        # aplica modelo y steps al agente
+opencode reload
+openassistant reset               # descarta la sesión anterior
 systemctl --user restart openassistantd.service
+```
+
+Para cambiar los atajos, edita el archivo y regenera los binds:
+
+```bash
 openassistant render-binds
 hyprctl reload
 ```

@@ -16,8 +16,9 @@ from typing import Any
 
 from aiohttp import web
 
-from .config import CONFIG_PATH, Config, RUNTIME_DIR, ensure_dirs, load_config
+from .config import CONFIG_PATH, Config, RUNTIME_DIR, ensure_dirs, load_config, write_model_config
 from .memory import MemoryStore, extract_memories_from_messages, extract_paths_from_text, is_action_prompt
+from .models import build_model_choices, fallback_model_name, find_model_index
 from .notes import NotesStore, Task
 from .opencode import OpenCodeClient, OpenCodeError
 from .screenshot import capture_screen, cleanup_screenshots, prompt_with_context
@@ -175,6 +176,7 @@ class Assistant:
             screen_enabled=cfg.screen.enabled and cfg.screen.mode != "off",
             mic_enabled=False,
             model=cfg.assistant.model,
+            model_name=fallback_model_name(cfg.assistant.model),
         )
         self.bus = EventBus()
         self.client = OpenCodeClient(cfg.model, cfg.assistant.agent, cfg.workdir, cfg.assistant.session_title)
@@ -233,7 +235,9 @@ class Assistant:
             return
         old_model = self.cfg.model
         self.cfg = new_cfg
+        self.client.set_model(new_model)
         self.state.model = new_cfg.assistant.model
+        self.state.model_name = fallback_model_name(new_cfg.assistant.model)
         self._config_mtime = mtime
         if new_model != old_model:
             LOG.info("Modelo cambiado a %s; reiniciando sesión", new_cfg.assistant.model)
@@ -247,10 +251,111 @@ class Assistant:
             LOG.info("Configuración recargada")
 
 
+    async def _refresh_model_name(self) -> None:
+        self.state.model_name = fallback_model_name(self.state.model)
+        try:
+            raw = await self.client.models(timeout=10)
+        except Exception as exc:
+            LOG.warning("No se pudieron consultar los modelos de OpenCode: %s", exc)
+            return
+        choices = build_model_choices(raw)
+        provider, model_id, _variant = self.cfg.model
+        index = find_model_index(choices, provider, model_id)
+        if index >= 0:
+            self.state.model_name = choices[index]["label"]
+
+    async def list_models(self) -> dict[str, Any]:
+        raw = await self.client.models()
+        choices = build_model_choices(raw)
+        provider, model_id, _variant = self.cfg.model
+        index = find_model_index(choices, provider, model_id)
+        name = (
+            choices[index]["label"]
+            if index >= 0
+            else fallback_model_name(self.cfg.assistant.model)
+        )
+        if name and name != self.state.model_name:
+            self.state.model_name = name
+            self._publish_state()
+        return {
+            "models": choices,
+            "current_index": index,
+            "model_name": name,
+        }
+
+    @staticmethod
+    def _update_agent_file(model_value: str, steps: int) -> None:
+        try:
+            from .cli import AGENT_PATH, update_agent_frontmatter
+        except Exception:
+            LOG.exception("No se pudo cargar el actualizador del agente")
+            return
+        try:
+            if not AGENT_PATH.exists():
+                LOG.warning("No existe el agente instalado en %s", AGENT_PATH)
+                return
+            updated = update_agent_frontmatter(AGENT_PATH.read_text(), model_value, steps)
+            AGENT_PATH.write_text(updated)
+        except Exception:
+            LOG.exception("No se pudo actualizar el modelo del agente instalado")
+
+    async def select_model(self, provider: str, model_id: str) -> dict[str, Any]:
+        if (
+            self.state.busy
+            or self.state.working
+            or self.state.permission
+            or self.state.question
+            or self._pending_permission is not None
+            or not self.queue.empty()
+        ):
+            raise RuntimeError("Espera a que termine la consulta actual antes de cambiar de modelo.")
+        try:
+            raw = await self.client.models()
+        except Exception as exc:
+            raise RuntimeError(f"No se pudieron consultar los modelos: {exc}") from exc
+        choices = build_model_choices(raw)
+        choice = next(
+            (
+                item
+                for item in choices
+                if item["provider"] == provider and item["id"] == model_id
+            ),
+            None,
+        )
+        if choice is None:
+            raise ValueError("El modelo seleccionado ya no está disponible.")
+        new_value = choice["key"]
+        current_tuple = (choice["provider"], choice["id"], choice["variant"])
+        if (
+            new_value == self.cfg.assistant.model
+            and (self.client.provider_id, self.client.model_id, self.client.variant) == current_tuple
+        ):
+            self.state.model = new_value
+            self.state.model_name = choice["label"]
+            self._publish_state()
+            return choice
+
+        await asyncio.to_thread(write_model_config, new_value, CONFIG_PATH)
+        new_cfg = await asyncio.to_thread(load_config)
+        self.cfg = new_cfg
+        self._config_mtime = self._read_config_mtime()
+        self.client.set_model(new_cfg.model)
+        self.state.model = new_cfg.assistant.model
+        self.state.model_name = choice["label"]
+        await asyncio.to_thread(self._update_agent_file, new_cfg.assistant.model, new_cfg.assistant.steps)
+        await asyncio.to_thread(OpenCodeClient.reload_config)
+        await self.reset_session()
+        if not self.state.error:
+            self.state.answer = f"Modelo cambiado a {choice['label']}. Contexto reiniciado."
+        self._publish_state()
+        return choice
+
+
     async def start(self) -> None:
         await self.client.start()
         self.state.session_id = self.client.session_id
         self.state.opencode_online = True
+        await self._refresh_model_name()
         await self._reject_stale_permissions()
         if self.cfg.voice.enabled:
             self.voice = VoiceEngine(self.cfg, self._on_transcript, self._on_tts)
@@ -939,6 +1044,32 @@ def make_app(assistant: Assistant, token: str) -> web.Application:
     async def hotkeys(_: web.Request) -> web.Response:
         return web.json_response({"ok": True, "data": asdict(load_config().hotkeys)})
 
+    async def models(_: web.Request) -> web.Response:
+        try:
+            data = await assistant.list_models()
+        except Exception as exc:
+            raise web.HTTPBadGateway(text=f"No se pudieron consultar los modelos: {exc}")
+        return web.json_response({"ok": True, "data": data})
+
+    async def select_model(request: web.Request) -> web.Response:
+        try:
+            body = await request.json()
+        except Exception:
+            raise web.HTTPBadRequest(text="invalid json")
+        provider = str(body.get("provider") or "").strip()
+        model_id = str(body.get("id") or "").strip()
+        if not provider or not model_id:
+            raise web.HTTPBadRequest(text="provider and id are required")
+        try:
+            choice = await assistant.select_model(provider, model_id)
+        except ValueError as exc:
+            raise web.HTTPBadRequest(text=str(exc))
+        except RuntimeError as exc:
+            raise web.HTTPConflict(text=str(exc))
+        return web.json_response(
+            {"ok": True, "model": choice, "session_id": assistant.client.session_id}
+        )
+
     async def events(request: web.Request) -> web.StreamResponse:
         response = web.StreamResponse(
             headers={
@@ -1045,6 +1176,8 @@ def make_app(assistant: Assistant, token: str) -> web.Application:
     app.router.add_get("/health", health)
     app.router.add_get("/state", state)
     app.router.add_get("/hotkeys", hotkeys)
+    app.router.add_get("/models", models)
+    app.router.add_post("/model", select_model)
     app.router.add_get("/events", events)
     app.router.add_post("/ask", ask)
     app.router.add_post("/explain", explain)
