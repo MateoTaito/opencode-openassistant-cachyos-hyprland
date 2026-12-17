@@ -70,7 +70,8 @@ El agente declara una lista ordenada de reglas V2:
 - `edit *`: `ask`;
 - `shell *`: `allow`;
 - `sudo`, `su`, `doas`, `pkexec`, `run0`: `deny`;
-- comandos con `uinput`, `evdev`, `nohup`, `pip install`, `curl` o `wget`: `ask`;
+- comandos shell no destructivos (descargas, instalaciones temporales, `uinput`,
+  `evdev`, `nohup`, etc.): `allow` y el prompt pide ejecutarlos directamente;
 - `webfetch`/`websearch`: `allow`;
 - `subagent` y `question`: `deny` (las preguntas se hacen en texto plano).
 
@@ -130,9 +131,10 @@ cambio mientras hay trabajo o un permiso pendiente.
 ## Tareas largas, respuestas y scripts
 
 - El prompt del agente exige definir objetivo, verificación y límite de
-  intentos; comprobar el estado tras cada input; no usar `while True`, `nohup`
-  ni procesos sin supervisión; y detenerse tras dos intentos sin progreso
-  limpiando temporales y procesos.
+  intentos; comprobar el estado tras cada input; ejecutar directamente los
+  comandos no destructivos sin pedir permiso; no usar `while True`, `nohup` ni
+  procesos sin supervisión; y detenerse tras dos intentos sin progreso limpiando
+  temporales y procesos.
 - Al terminar el turno, el daemon pasa el texto por `sanitize_final_text()`:
   corta cualquier razonamiento filtrado tras la última etiqueta de cierre de
   razonamiento (`</think>`, `</thinking>`, `</reasoning>`) y elimina avisos

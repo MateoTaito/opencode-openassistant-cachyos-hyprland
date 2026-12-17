@@ -14,7 +14,8 @@ Contiene:
   voz.
 - Las reglas de **tareas largas con varios inputs**: verificar cada paso, límite
   de intentos, detenerse tras dos intentos sin progreso, evitar `while True`,
-  `nohup` y procesos sin supervisión, y limpiar temporales y procesos.
+  `nohup` y procesos sin supervisión, ejecutar directamente lo no destructivo y
+  limpiar temporales y procesos.
 - La carpeta de scripts reutilizables generales:
   `~/.local/share/openassistant/scripts/` (sin secretos ni datos personales;
   los scripts de un solo uso van en `/tmp` y se borran).
@@ -24,8 +25,8 @@ Contiene:
   - `edit` en `ask`;
   - `shell` en `allow`, salvo `sudo`, `su`, `doas`, `pkexec` y `run0`, que están
     denegados;
-  - comandos con `uinput`, `evdev`, `nohup`, `pip install`, `curl` o `wget` en
-    `ask`;
+  - comandos no destructivos en `allow` sin preguntar; el prompt reserva la
+    confirmación para borrar, mover, sobrescribir o editar;
   - `webfetch`/`websearch` en `allow`;
   - `subagent` y `question` en `deny`.
 

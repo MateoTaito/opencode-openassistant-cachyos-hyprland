@@ -202,7 +202,8 @@ proyecto, no solo del usuario.
 
 - El prompt del agente (`agent/openassistant.md`) define verificación tras cada
   input, límite de intentos, parada tras dos intentos sin progreso, prohibición
-  de `while True`, `nohup` y procesos sin supervisión, y limpieza de temporales.
+  de `while True`, `nohup` y procesos sin supervisión, ejecución directa de
+  comandos no destructivos sin pedir permiso, y limpieza de temporales.
 - `src/openassistant/daemon.py` sanea la respuesta final con
   `sanitize_final_text()`: corta razonamiento filtrado tras la última etiqueta
   de cierre (`</think>`, `</thinking>`, `</reasoning>`) y elimina avisos
@@ -310,9 +311,10 @@ de conversación, no memoria.
    - una respuesta de máximo 2 líneas.
 
 Permisos actuales: `shell *` permitido salvo `sudo`, `su`, `doas`, `pkexec`,
-`run0`; comandos con `uinput`, `evdev`, `nohup`, `pip install`, `curl` o
-`wget` preguntan; `edit *` pregunta; `webfetch`/`websearch` permitidos;
-`subagent` y `question` denegados.
+`run0`; los comandos no destructivos se ejecutan directamente (sin `ask`);
+`edit *` pregunta y el prompt pide confirmación para borrar, mover o
+sobrescribir; `webfetch`/`websearch` permitidos; `subagent` y `question`
+denegados.
 
 ### Editar el plugin Noctalia
 

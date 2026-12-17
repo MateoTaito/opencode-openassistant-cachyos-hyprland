@@ -49,9 +49,12 @@ class AgentLongTaskPromptTests(unittest.TestCase):
         self.assertIn("`nohup`", text)
         self.assertIn("~/.local/share/openassistant/scripts/", text)
         self.assertIn("scripts temporales", text)
-        self.assertIn('resource: "*uinput*"', text)
-        self.assertIn('resource: "*nohup*"', text)
-        self.assertIn('resource: "*pip install*"', text)
+        self.assertIn("No pidas confirmación para comandos no destructivos", text)
+        self.assertIn("pedir permiso ni confirmación", text)
+        self.assertNotIn('resource: "*uinput*"', text)
+        self.assertNotIn('resource: "*nohup*"', text)
+        self.assertNotIn('resource: "*pip install*"', text)
+        self.assertNotIn('resource: "*curl*"', text)
 
     def test_reusable_scripts_dir_is_persistent_data_path(self):
         self.assertEqual(

@@ -48,15 +48,17 @@ Probado en:
 - Respuestas de **máximo 2 líneas**. Si hace falta más, el modelo pregunta
   primero si quieres la explicación larga.
 - Si no sabe algo o necesita un dato actual, busca en internet directamente.
-- Antes de editar archivos o buscar en la web, OpenCode genera una solicitud de
-  permiso que aparece en el panel y se pregunta por voz (sin leer rutas ni
-  comandos completos).
+- Antes de editar archivos o ejecutar acciones destructivas, OpenCode genera una
+  solicitud de permiso que aparece en el panel y se pregunta por voz (sin leer
+  rutas ni comandos completos). Los comandos no destructivos se ejecutan
+  directamente.
 - En **tareas largas con varios inputs** verifica cada paso, tiene un límite de
   intentos y se detiene limpiamente si no progresa; no deja bucles ni procesos
   en segundo plano. Los scripts reutilizables se guardan en
   `~/.local/share/openassistant/scripts/`.
-- Solo `sudo`, `su`, `doas`, `pkexec` y `run0` están bloqueados; `uinput`,
-  `evdev`, `nohup`, `pip install`, `curl` y `wget` piden permiso.
+- Solo `sudo`, `su`, `doas`, `pkexec` y `run0` están bloqueados. Los comandos
+  no destructivos se ejecutan directamente sin pedir confirmación; solo se pide
+  para acciones destructivas o ediciones.
 
 ## Atajos
 
@@ -142,6 +144,8 @@ Para tareas que necesitan varios inputs o pasos encadenados, el agente:
 - define objetivo, verificación y límite de intentos antes de empezar;
 - comprueba el estado después de cada input y se detiene si dos intentos
   seguidos no producen el cambio esperado;
+- ejecuta directamente los comandos no destructivos (descargas, dependencias
+  temporales, scripts, `uinput`/`evdev`) sin preguntar por cada paso;
 - evita `while True`, reintentos ilimitados, `nohup`, `&` y procesos sin
   supervisión;
 - limpia scripts temporales, capturas, procesos y entornos de `/tmp` al
@@ -241,10 +245,10 @@ El agente `openassistant` usa el sistema de permisos de OpenCode V2:
 
 - Lectura de archivos y comandos de solo lectura habituales: permitidos.
 - Abrir apps instaladas con `openassistant-launch`: permitido.
-- Cualquier comando shell: **permitido**, salvo `sudo`, `su`, `doas`,
-  `pkexec` y `run0`, que están denegados.
-- Los comandos con `uinput`, `evdev`, `nohup`, `pip install`, `curl` o `wget`
-  piden permiso explícito en el panel/voz.
+- Cualquier comando shell **no destructivo**: **permitido** y se ejecuta
+  directamente, salvo `sudo`, `su`, `doas`, `pkexec` y `run0`, que están
+  denegados.
+- Borrar, mover o sobrescribir archivos/carpetas: el agente pide confirmación.
 - Editar o escribir archivos con las herramientas de edición: **pregunta**.
 - `webfetch` y `websearch`: **permitido**; busca directamente cuando no sepa algo.
 
