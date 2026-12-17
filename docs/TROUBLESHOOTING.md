@@ -107,7 +107,14 @@ openassistant speak "Prueba de voz"
 ## “He alcanzado el máximo de pasos del agente”
 
 El agente tiene un límite de `steps` (por defecto 24). Cada ronda de razonamiento
-y herramienta cuenta como paso. Si necesitas tareas más largas:
+y herramienta cuenta como paso. El prompt le pide comprobar cada input, tener un
+límite de intentos y detenerse tras dos intentos sin progreso limpiando
+temporales y procesos; el daemon sanea la respuesta para no mostrar razonamiento
+interno ni avisos `MAXIMUM STEPS REACHED`.
+
+Antes de subir pasos, revisa por qué se quedó pegado (por ejemplo un bucle que
+espera un cambio de estado que nunca ocurre). Si aun así necesitas tareas más
+largas:
 
 ```bash
 # edita assistant.steps en ~/.config/openassistant/config.toml
@@ -117,6 +124,12 @@ opencode reload
 
 No lo subas sin control: más pasos implican más latencia, coste y riesgo de
 bucles. El daemon tiene además `response_timeout_s = 300`.
+
+Si quieres guardar un script útil para futuras tareas, sus indicaciones lo
+mandan a `~/.local/share/openassistant/scripts/`; los de un solo uso deben
+quedar en `/tmp` y borrarse al terminar. Si detectas scripts o procesos
+temporales huérfanos, revisa `/tmp/openassistant`, `/tmp/opencode` y
+`ps -ef | grep -E 'python|bash'` antes de borrar.
 
 ## El spinner no desaparece
 

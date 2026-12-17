@@ -26,8 +26,9 @@ cd opencode-openassistant-cachyos-hyprland
 ```
 
 El script pide `sudo` solo si faltan paquetes del sistema. Después crea el
-entorno en `~/.local/share/openassistant/venv`, instala el agente, el plugin, los
-binds, el servicio systemd y los modelos de voz.
+entorno en `~/.local/share/openassistant/venv` y la carpeta de scripts
+reutilizables en `~/.local/share/openassistant/scripts`, instala el agente, el
+plugin, los binds, el servicio systemd y los modelos de voz.
 
 ## Instalación manual
 

@@ -27,6 +27,29 @@ from .voice import VoiceEngine, _strip_accents
 
 LOG = logging.getLogger("openassistant")
 
+_THINK_CLOSE_RE = re.compile(r"</(?:think|thinking|reasoning)\s*>", re.I)
+_STEP_LIMIT_RE = re.compile(r"(?:CRITICAL\s*[-–—:]?\s*)?MAXIMUM\s+STEPS\s+REACHED", re.I)
+_STEP_LIMIT_LINE_RE = re.compile(
+    r"(?im)^.*(?:CRITICAL\s*[-–—:]?\s*)?MAXIMUM\s+STEPS\s+REACHED.*$"
+)
+STEP_LIMIT_MESSAGE = (
+    "No pude completar la tarea dentro del límite de pasos. "
+    "Me detuve y limpiaré los procesos temporales."
+)
+
+
+def sanitize_final_text(text: str) -> str:
+    """Quita razonamiento filtrado y avisos del límite de pasos de la respuesta."""
+    raw = str(text or "")
+    closes = list(_THINK_CLOSE_RE.finditer(raw))
+    if closes:
+        raw = raw[closes[-1].end():]
+    had_limit = bool(_STEP_LIMIT_RE.search(raw))
+    raw = _STEP_LIMIT_LINE_RE.sub("", raw).strip()
+    if not raw and had_limit:
+        return STEP_LIMIT_MESSAGE
+    return raw
+
 
 def shorten(text: str, max_lines: int, max_chars: int, allow_long: bool = False) -> tuple[str, str, bool]:
     full = text.strip()
@@ -641,6 +664,10 @@ class Assistant:
         return f"{stripped} {marker}" if marker else stripped
 
     async def _finish_turn(self, text: str) -> None:
+        text = sanitize_final_text(text)
+        if not text:
+            await self._fail("El modelo devolvió una respuesta vacía o inválida.")
+            return
         text = self._apply_executive_marker(text)
         short, full, truncated = shorten(
             text,
@@ -730,12 +757,14 @@ class Assistant:
                     self.state.streaming = ""
                 self._streaming_message = message_id
                 self.state.streaming += delta
+                if _THINK_CLOSE_RE.search(self.state.streaming):
+                    self.state.streaming = sanitize_final_text(self.state.streaming)
                 await self.bus.publish("answer_delta", {"text": delta})
                 self._publish_state()
         elif etype == "session.text.ended":
             text = data.get("text")
             if isinstance(text, str):
-                self.state.streaming = text
+                self.state.streaming = sanitize_final_text(text)
         elif etype == "session.execution.started":
             self.state.busy = True
             self._publish_state()

@@ -51,7 +51,12 @@ Probado en:
 - Antes de editar archivos o buscar en la web, OpenCode genera una solicitud de
   permiso que aparece en el panel y se pregunta por voz (sin leer rutas ni
   comandos completos).
-- Solo `sudo`, `su`, `doas`, `pkexec` y `run0` están bloqueados.
+- En **tareas largas con varios inputs** verifica cada paso, tiene un límite de
+  intentos y se detiene limpiamente si no progresa; no deja bucles ni procesos
+  en segundo plano. Los scripts reutilizables se guardan en
+  `~/.local/share/openassistant/scripts/`.
+- Solo `sudo`, `su`, `doas`, `pkexec` y `run0` están bloqueados; `uinput`,
+  `evdev`, `nohup`, `pip install`, `curl` y `wget` piden permiso.
 
 ## Atajos
 
@@ -129,6 +134,27 @@ openassistant doctor
 
 Desde el panel (`Alt+Z`) escribe la pregunta y pulsa Enter. La respuesta se
 queda en el panel y se lee en voz alta.
+
+### Tareas largas y scripts reutilizables
+
+Para tareas que necesitan varios inputs o pasos encadenados, el agente:
+
+- define objetivo, verificación y límite de intentos antes de empezar;
+- comprueba el estado después de cada input y se detiene si dos intentos
+  seguidos no producen el cambio esperado;
+- evita `while True`, reintentos ilimitados, `nohup`, `&` y procesos sin
+  supervisión;
+- limpia scripts temporales, capturas, procesos y entornos de `/tmp` al
+  terminar o al bloquearse;
+- no afirma que terminó algo sin verificar el resultado;
+- responde con un resumen limpio y honesto si agota los pasos, sin filtrar
+  razonamiento interno.
+
+Los **scripts reutilizables a nivel general** (no los de una sola tarea) se
+guardan en `~/.local/share/openassistant/scripts/` con nombre claro y sin
+secretos ni datos personales. Es una carpeta persistente (0700); se conserva al
+desinstalar sin `--purge` y se borra con `--purge`. Los scripts de un solo uso
+van en `/tmp` y se eliminan al terminar.
 
 Para cambiar de modelo, pulsa el nombre del modelo junto a **OpenAssistant** y
 elige otro en la lista. El selector muestra todos los modelos activos de
@@ -217,6 +243,8 @@ El agente `openassistant` usa el sistema de permisos de OpenCode V2:
 - Abrir apps instaladas con `openassistant-launch`: permitido.
 - Cualquier comando shell: **permitido**, salvo `sudo`, `su`, `doas`,
   `pkexec` y `run0`, que están denegados.
+- Los comandos con `uinput`, `evdev`, `nohup`, `pip install`, `curl` o `wget`
+  piden permiso explícito en el panel/voz.
 - Editar o escribir archivos con las herramientas de edición: **pregunta**.
 - `webfetch` y `websearch`: **permitido**; busca directamente cuando no sepa algo.
 
@@ -241,6 +269,9 @@ respuestas habladas están activas (`Alt+V`). Responde “sí” o “no”.
   (0600). Es un documento local, no se sube al repo.
 - La libreta de ideas se guarda en `~/.local/state/openassistant/libreta.md`
   (0600), también local y fuera del repo.
+- Los scripts reutilizables se guardan en
+  `~/.local/share/openassistant/scripts/` (0700). El agente no debe guardar
+  secretos ni datos personales ahí; revisa su contenido antes de compartirlos.
 - Si te molesta la escucha permanente, pon `enabled = false` en `[voice]` o usa
   `Alt+C`. La palabra clave “oye opee” se retiró por baja precisión; queda como
   trabajo futuro (ver abajo).
@@ -329,8 +360,8 @@ Problemas habituales en [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
 ## Desinstalar
 
 ```bash
-./uninstall.sh          # conserva config, modelos y entorno
-./uninstall.sh --purge  # borra también config, modelos y venv
+./uninstall.sh          # conserva config, scripts, modelos y entorno
+./uninstall.sh --purge  # borra también config, scripts, modelos y venv
 ```
 
 ## Skill para editar el asistente

@@ -87,7 +87,8 @@ for bin in grim parec pw-play pactl; do
 done
 
 info "Creando entorno Python 3.12 en $VENV"
-mkdir -p "$APP_DIR" "$CONFIG_DIR" "$AGENT_DIR" "$BIN_DIR" "$SYSTEMD_DIR"
+mkdir -p "$APP_DIR" "$APP_DIR/scripts" "$CONFIG_DIR" "$AGENT_DIR" "$BIN_DIR" "$SYSTEMD_DIR"
+chmod 700 "$APP_DIR/scripts" 2>/dev/null || true
 if [ ! -x "$VENV/bin/python" ]; then
   uv venv --python 3.12 "$VENV"
 fi

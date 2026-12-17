@@ -18,6 +18,9 @@ STATE_DIR = Path(
 RUNTIME_DIR = Path(
     os.environ.get("OPENASSISTANT_RUNTIME_DIR", Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")) / "openassistant")
 ).expanduser()
+SCRIPTS_DIR = Path(
+    os.environ.get("OPENASSISTANT_SCRIPTS_DIR", HOME / ".local" / "share" / "openassistant" / "scripts")
+).expanduser()
 
 
 def _expand(path: str | Path) -> Path:
@@ -299,9 +302,11 @@ def write_model_config(value: str, path: Path | None = None) -> Path:
 def ensure_dirs() -> None:
     STATE_DIR.mkdir(parents=True, exist_ok=True)
     RUNTIME_DIR.mkdir(parents=True, exist_ok=True)
+    SCRIPTS_DIR.mkdir(parents=True, exist_ok=True)
     try:
         os.chmod(STATE_DIR, 0o700)
         os.chmod(RUNTIME_DIR, 0o700)
+        os.chmod(SCRIPTS_DIR, 0o700)
     except OSError:
         pass
 

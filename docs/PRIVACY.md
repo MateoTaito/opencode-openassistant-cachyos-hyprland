@@ -28,6 +28,9 @@ Whisper y Piper se ejecutan **localmente**; el audio no sale del equipo.
   sube al repositorio. Se puede editar o borrar como cualquier archivo.
 - Libreta de ideas: `~/.local/state/openassistant/libreta.md` (0600). Guarda
   ideas libres, posiblemente ajenas al proyecto, y tampoco se sube al repo.
+- Scripts reutilizables: `~/.local/share/openassistant/scripts/` (0700). Solo
+  deben guardarse utilidades generales, sin secretos ni datos personales. No se
+  borran al desinstalar salvo con `uninstall.sh --purge`.
 - Configuración: `~/.config/openassistant/config.toml`.
 - Sesión: `~/.local/state/openassistant/session.json`.
 

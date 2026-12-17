@@ -7,6 +7,7 @@
 | `openassistantd` | `~/.local/share/openassistant/venv/bin` | Estado, OpenCode, captura, permisos, audio, bridge HTTP/SSE |
 | `openassistant` | `~/.local/bin` | CLI para atajos, consultas y diagnóstico |
 | Plugin Noctalia | `~/.local/share/noctalia/plugins/openassistant` | Dos puntos de estado y panel `Alt+Z` |
+| Scripts reutilizables | `~/.local/share/openassistant/scripts` | Utilidades generales persistentes (0700), sin secretos |
 | Agente OpenCode | `~/.config/opencode/agents/openassistant.md` | Prompt, modelo y permisos |
 | Binds Hyprland | `~/.config/hypr/config/openassistant.lua` | `Alt+X`, `Alt+Z`, `Alt+C`, `Alt+V`, `Alt+B`, `Alt+N` |
 | Servicio | `~/.config/systemd/user/openassistantd.service` | Arranque al iniciar sesión y `opencode service start` previo |
@@ -69,6 +70,7 @@ El agente declara una lista ordenada de reglas V2:
 - `edit *`: `ask`;
 - `shell *`: `allow`;
 - `sudo`, `su`, `doas`, `pkexec`, `run0`: `deny`;
+- comandos con `uinput`, `evdev`, `nohup`, `pip install`, `curl` o `wget`: `ask`;
 - `webfetch`/`websearch`: `allow`;
 - `subagent` y `question`: `deny` (las preguntas se hacen en texto plano).
 
@@ -124,6 +126,21 @@ daemon lee la configuración actual y devuelve los seis atajos con los valores
 predeterminados para los que no se hayan personalizado. Al desplegar el modelo,
 el panel consulta `/models` y, al elegir, llama a `/model`; el daemon rechaza el
 cambio mientras hay trabajo o un permiso pendiente.
+
+## Tareas largas, respuestas y scripts
+
+- El prompt del agente exige definir objetivo, verificación y límite de
+  intentos; comprobar el estado tras cada input; no usar `while True`, `nohup`
+  ni procesos sin supervisión; y detenerse tras dos intentos sin progreso
+  limpiando temporales y procesos.
+- Al terminar el turno, el daemon pasa el texto por `sanitize_final_text()`:
+  corta cualquier razonamiento filtrado tras la última etiqueta de cierre de
+  razonamiento (`</think>`, `</thinking>`, `</reasoning>`) y elimina avisos
+  `MAXIMUM STEPS REACHED`. Si no queda texto útil y había un aviso de límite,
+  usa un mensaje limpio de bloqueo.
+- Los scripts de un solo uso van en `/tmp` y se limpian al terminar. Los scripts
+  generales reutilizables se guardan en `~/.local/share/openassistant/scripts/`
+  (0700, persistente; se conserva al desinstalar salvo `--purge`).
 
 ## Captura
 

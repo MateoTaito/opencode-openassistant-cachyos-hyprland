@@ -47,6 +47,7 @@ Instalación real:
 ~/.config/opencode/agents/openassistant.md
 ~/.config/opencode/skills/openassistant-editor/SKILL.md
 ~/.local/share/openassistant/venv/
+~/.local/share/openassistant/scripts/
 ~/.local/share/noctalia/plugins/openassistant/
 ~/.config/systemd/user/openassistantd.service
 ~/.config/hypr/config/openassistant.lua
@@ -197,6 +198,23 @@ hyprctl binds -j | jq '.[] | select(.modmask==8) | {key,dispatcher,arg}'
 Actualiza también `hypr/openassistant.lua`, README y docs si el cambio es del
 proyecto, no solo del usuario.
 
+### Tareas largas y scripts reutilizables
+
+- El prompt del agente (`agent/openassistant.md`) define verificación tras cada
+  input, límite de intentos, parada tras dos intentos sin progreso, prohibición
+  de `while True`, `nohup` y procesos sin supervisión, y limpieza de temporales.
+- `src/openassistant/daemon.py` sanea la respuesta final con
+  `sanitize_final_text()`: corta razonamiento filtrado tras la última etiqueta
+  de cierre (`</think>`, `</thinking>`, `</reasoning>`) y elimina avisos
+  `MAXIMUM STEPS REACHED`; si solo queda el aviso usa un mensaje limpio.
+- Los scripts generales reutilizables se guardan en
+  `~/.local/share/openassistant/scripts/` (0700, `SCRIPTS_DIR` en `config.py`).
+  Los de un solo uso van en `/tmp` y se borran al terminar.
+- El instalador crea `scripts/`; `uninstall.sh --purge` lo borra, sin `--purge`
+  se conserva.
+- Tras cambiar el prompt o los permisos, prueba una lectura permitida, una
+  edición que pida permiso, un comando bloqueado y una tarea larga simulada.
+
 ### Cambiar la voz o el micrófono
 
 ```bash
@@ -292,8 +310,9 @@ de conversación, no memoria.
    - una respuesta de máximo 2 líneas.
 
 Permisos actuales: `shell *` permitido salvo `sudo`, `su`, `doas`, `pkexec`,
-`run0`; `edit *` pregunta; `webfetch`/`websearch` permitidos; `subagent` y
-`question` denegados.
+`run0`; comandos con `uinput`, `evdev`, `nohup`, `pip install`, `curl` o
+`wget` preguntan; `edit *` pregunta; `webfetch`/`websearch` permitidos;
+`subagent` y `question` denegados.
 
 ### Editar el plugin Noctalia
 
@@ -377,6 +396,10 @@ Checklist manual:
 - [ ] `Alt+B` crea una sesión nueva sin contexto.
 - [ ] `Alt+N` interrumpe un prompt y reactiva el micrófono.
 - [ ] `Alt+Z` abre el panel.
+- [ ] Una respuesta con razonamiento filtrado o `MAXIMUM STEPS REACHED` se
+      muestra saneada (cubierto en `tests/test_long_tasks.py`).
+- [ ] Existe `~/.local/share/openassistant/scripts` (0700) y se conserva al
+      desinstalar sin `--purge`.
 - [ ] El nombre del modelo aparece junto a **OpenAssistant** y junto a los dos
       círculos de la barra.
 - [ ] El selector de modelo lista los modelos disponibles y cambia usando la
@@ -415,4 +438,7 @@ gh run list --limit 3
 - No cambies un hotkey solo en README sin `render-binds`.
 - No edites el plugin instalado y el repo por separado.
 - No uses `#none` con `deepseek-v4.1-flash`: el proveedor responde `Variant unavailable`.
-- No añadas secretos, tokens ni el contenido de `service.json`.
+- No añadas secretos, tokens ni el contenido de `service.json` al repo ni a
+  `~/.local/share/openassistant/scripts/`.
+- No dejes scripts temporales, capturas ni procesos opacos en `/tmp`; los
+  reutilizables generales van en `~/.local/share/openassistant/scripts/`.

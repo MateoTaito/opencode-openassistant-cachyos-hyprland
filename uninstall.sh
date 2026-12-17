@@ -79,7 +79,7 @@ if [ "$PURGE" -eq 1 ]; then
   rm -f "$HOME/.local/state/openassistant/session.json"
   rm -rf "$HOME/.local/state/openassistant"
 else
-  info "Se conservan $APP_DIR y $CONFIG_DIR (usa --purge para borrarlos)."
+  info "Se conservan $APP_DIR (incluidos los scripts reutilizables) y $CONFIG_DIR (usa --purge para borrarlos)."
 fi
 
 echo "OpenAssistant desinstalado."
