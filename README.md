@@ -143,6 +143,12 @@ openassistant doctor
 Desde el panel (`Alt+Z`) escribe la pregunta y pulsa Enter. La respuesta se
 queda en el panel y se lee en voz alta.
 
+Si la respuesta se recorta para caber en el panel, pulsa **Ver más** para
+expandir el texto completo guardado localmente (no vuelve a consultar al
+modelo); **Ver menos** la vuelve a contraer. El botón **Historial** muestra los
+mensajes de usuario y asistente de la conversación actual, sin el contexto
+interno inyectado (aplicación activa, memoria, captura).
+
 ### Tareas largas y scripts reutilizables
 
 ### Modo pulsar para hablar

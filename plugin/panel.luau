@@ -19,6 +19,12 @@ local model_error = ""
 local model_loading = false
 local model_switching = false
 local model_request_id = 0
+local answer_expanded = false
+local history_open = false
+local history_messages = nil
+local history_error = ""
+local history_loading = false
+local history_request_id = 0
 
 local macro_actions = {
   { key = "screen", label = "Activar o desactivar la captura de pantalla" },
@@ -43,6 +49,7 @@ local function state_signature()
     tostring(state.busy),
     tostring(state.working),
     tostring(state.answer or ""),
+    tostring(state.full_answer or ""),
     tostring(state.error or ""),
     tostring(state.tts_active),
     tostring(state.truncated),
@@ -126,6 +133,9 @@ local function answer_text()
     return state.error
   end
   if state.answer and state.answer ~= "" then
+    if answer_expanded and state.truncated and type(state.full_answer) == "string" and state.full_answer ~= "" then
+      return state.full_answer
+    end
     return state.answer
   end
   return "Escribe una pregunta o pulsa Alt+Z para cerrar."
@@ -250,6 +260,65 @@ local function macro_list()
   return ui.column({ gap = 4 }, rows)
 end
 
+local function history_view()
+  local children = {}
+  if history_loading then
+    table.insert(children, ui.label({
+      text = "Cargando historial…",
+      fontSize = 13,
+      color = "on_surface_variant",
+    }))
+    return children
+  end
+  if history_error ~= "" then
+    table.insert(children, ui.label({
+      text = history_error,
+      fontSize = 13,
+      color = "error",
+    }))
+    return children
+  end
+  if not history_messages or #history_messages == 0 then
+    table.insert(children, ui.label({
+      text = "No hay mensajes en esta conversación.",
+      fontSize = 13,
+      color = "on_surface_variant",
+    }))
+    return children
+  end
+  table.insert(children, ui.label({
+    text = "Historial de la conversación actual",
+    fontSize = 13,
+    fontWeight = "semibold",
+    color = "on_surface",
+  }))
+  for _, item in ipairs(history_messages) do
+    local is_user = item.role == "user"
+    table.insert(children, ui.column({ gap = 2 }, {
+      ui.label({
+        text = is_user and "Tú" or "OpenAssistant",
+        fontSize = 11,
+        fontWeight = "semibold",
+        color = "on_surface_variant",
+      }),
+      ui.label({
+        text = tostring(item.text or ""),
+        fontSize = 13,
+        color = is_user and "primary" or "on_surface",
+      }),
+    }))
+  end
+  return children
+end
+
+local function close_history()
+  history_open = false
+  history_messages = nil
+  history_error = ""
+  history_loading = false
+  history_request_id = history_request_id + 1
+end
+
 local function render()
   dirty = false
   local header = ui.column({ gap = 4 }, {
@@ -275,15 +344,22 @@ local function render()
     ui.label({ text = status_text(), fontSize = 12, color = "on_surface_variant" }),
   })
 
-  local body = {
-    header,
-    ui.scroll({ flexGrow = 1, gap = 8 }, {
+  local scroll_children
+  if history_open then
+    scroll_children = history_view()
+  else
+    scroll_children = {
       ui.label({
         text = answer_text(),
         color = (state.error and state.error ~= "") and "error" or "on_surface",
-        maxLines = (state.permission or state.question) and 8 or 6,
+        maxLines = (state.permission or state.question) and 8 or (answer_expanded and 1000 or 6),
       }),
-    }),
+    }
+  end
+
+  local body = {
+    header,
+    ui.scroll({ flexGrow = 1, gap = 8 }, scroll_children),
   }
 
   if macros then
@@ -299,10 +375,18 @@ local function render()
     local question = question_buttons()
     if question ~= nil then
       table.insert(body, question)
-    elseif state.truncated then
+    elseif state.truncated and not history_open then
       table.insert(body, ui.row({ gap = 8, align = "center" }, {
-        ui.label({ text = "Respuesta recortada", fontSize = 12, color = "on_surface_variant", flexGrow = 1 }),
-        ui.button({ text = "Ver más", onClick = "onExplain" }),
+        ui.label({
+          text = answer_expanded and "Respuesta completa" or "Respuesta recortada",
+          fontSize = 12,
+          color = "on_surface_variant",
+          flexGrow = 1,
+        }),
+        ui.button({
+          text = answer_expanded and "Ver menos" or "Ver más",
+          onClick = "onToggleExpanded",
+        }),
       }))
     end
   end
@@ -318,6 +402,14 @@ local function render()
       key = "ptt-toggle",
       checked = state.ptt_enabled == true,
       onChange = "onTogglePtt",
+    }),
+    ui.button({
+      text = "Historial",
+      controlSize = "sm",
+      fontSize = 12,
+      selected = history_open,
+      tooltip = history_open and "Ocultar historial" or "Ver historial de la conversación actual",
+      onClick = "onToggleHistory",
     }),
   }))
 
@@ -358,6 +450,9 @@ local function sync(next_state)
     local copy = {}
     for key, value in pairs(next_state) do
       copy[key] = value
+    end
+    if (copy.answer or "") ~= (state.answer or "") or (copy.full_answer or "") ~= (state.full_answer or "") then
+      answer_expanded = false
     end
     state = copy
   end
@@ -402,9 +497,11 @@ end)
 function onOpen(_context)
   open_count = open_count + 1
   local_error = ""
+  answer_expanded = false
   macros = nil
   model_switching = false
   close_model_picker()
+  close_history()
   panel_open = true
   sync(noctalia.state.get("oa"))
   refresh_state()
@@ -456,6 +553,7 @@ function onToggleModels()
     return
   end
   macros = nil
+  close_history()
   model_picker_open = true
   model_models = nil
   model_current_index = 0
@@ -463,6 +561,52 @@ function onToggleModels()
   model_loading = true
   render()
   load_models()
+end
+
+local function load_history()
+  history_request_id = history_request_id + 1
+  local request_id = history_request_id
+  history_loading = true
+  history_error = ""
+  local accepted = api.get("/history", function(res)
+    if request_id ~= history_request_id or not panel_open or not history_open then
+      return
+    end
+    history_loading = false
+    local body = res and res.ok and res.body
+    if type(body) == "string" then
+      local ok, decoded = pcall(noctalia.json.decode, body)
+      body = ok and decoded
+    end
+    local data = type(body) == "table" and (body.data or body) or nil
+    if type(data) == "table" and type(data.messages) == "table" then
+      history_messages = data.messages
+    else
+      history_error = api.error_text(res) or "No se pudo cargar el historial."
+    end
+    render()
+  end)
+  if not accepted and history_loading and history_error == "" then
+    history_loading = false
+    history_error = "No se pudo cargar el historial."
+    render()
+  end
+end
+
+function onToggleHistory()
+  if history_open then
+    close_history()
+    render()
+    return
+  end
+  macros = nil
+  close_model_picker()
+  history_open = true
+  history_messages = nil
+  history_error = ""
+  history_loading = true
+  render()
+  load_history()
 end
 
 function onModelSelected(index, _text)
@@ -503,6 +647,7 @@ function onToggleMacros()
     return
   end
   close_model_picker()
+  close_history()
   local view = {}
   macros = view
   render()
@@ -558,6 +703,8 @@ end
 
 function onReset()
   local_error = ""
+  answer_expanded = false
+  close_history()
   state.answer = ""
   state.full_answer = ""
   state.streaming = ""
@@ -579,6 +726,7 @@ end
 function onClose()
   panel_open = false
   model_request_id = model_request_id + 1
+  history_request_id = history_request_id + 1
   panel.close()
 end
 
@@ -598,8 +746,12 @@ function onSubmit(value)
   draft = ""
   input_generation = input_generation + 1
   local_error = ""
+  answer_expanded = false
+  close_history()
   state.busy = true
   state.answer = ""
+  state.full_answer = ""
+  state.truncated = false
   state.streaming = ""
   state.error = ""
   dirty = true
@@ -613,19 +765,10 @@ function onSubmit(value)
   render()
 end
 
-function onExplain()
-  local_error = ""
-  state.busy = true
-  state.answer = ""
-  state.streaming = ""
+function onToggleExpanded()
+  answer_expanded = not answer_expanded
   dirty = true
-  api.post("/explain", {}, function(res)
-    if not res or not res.ok then
-      local_error = api.error_text(res) or "No se pudo pedir la explicación."
-      dirty = true
-      render()
-    end
-  end)
+  render()
 end
 
 local function reply(decision)

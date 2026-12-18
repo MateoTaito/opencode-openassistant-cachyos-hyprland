@@ -25,6 +25,7 @@ from .config import (
     write_model_config,
     write_voice_push_to_talk,
 )
+from .history import build_history
 from .memory import MemoryStore, extract_memories_from_messages, extract_paths_from_text, is_action_prompt
 from .models import build_model_choices, fallback_model_name, find_model_index
 from .notes import NotesStore, Task
@@ -300,6 +301,15 @@ class Assistant:
         index = find_model_index(choices, provider, model_id)
         if index >= 0:
             self.state.model_name = choices[index]["label"]
+
+    async def conversation_history(self, limit: int = 100) -> dict[str, Any]:
+        raw = await self.client.messages(limit=max(limit * 2, 100))
+        messages = build_history(raw, limit=limit)
+        return {
+            "session_id": self.client.session_id,
+            "messages": messages,
+            "count": len(messages),
+        }
 
     async def list_models(self) -> dict[str, Any]:
         raw = await self.client.models()
@@ -1209,6 +1219,13 @@ def make_app(assistant: Assistant, token: str) -> web.Application:
             raise web.HTTPBadGateway(text=f"No se pudieron consultar los modelos: {exc}")
         return web.json_response({"ok": True, "data": data})
 
+    async def history(_: web.Request) -> web.Response:
+        try:
+            data = await assistant.conversation_history()
+        except Exception as exc:
+            raise web.HTTPBadGateway(text=f"No se pudo obtener el historial: {exc}")
+        return web.json_response({"ok": True, "data": data})
+
     async def select_model(request: web.Request) -> web.Response:
         try:
             body = await request.json()
@@ -1349,6 +1366,7 @@ def make_app(assistant: Assistant, token: str) -> web.Application:
     app.router.add_get("/state", state)
     app.router.add_get("/hotkeys", hotkeys)
     app.router.add_get("/models", models)
+    app.router.add_get("/history", history)
     app.router.add_post("/model", select_model)
     app.router.add_get("/events", events)
     app.router.add_post("/ask", ask)

@@ -14,7 +14,10 @@ Este plugin aporta la interfaz de OpenAssistant dentro de Noctalia:
   `POST /model` y se reinicia la conversación. Incluye un interruptor **Modo
   pulsar para hablar (Alt + |)** que activa/desactiva `POST /toggle-ptt`; en
   modo PTT el micrófono solo captura mientras se mantiene pulsado `Alt+|`. El
-  botón **Macros**, junto a **Enviar**, muestra u oculta los atajos
+  botón **Historial** consulta `GET /history` y muestra la conversación actual.
+  Si una respuesta queda recortada, **Ver más** expande localmente
+  `full_answer` sin pedir otra respuesta al modelo; **Ver menos** la contrae.
+  El botón **Macros**, junto a **Enviar**, muestra u oculta los atajos
   configurados. El panel consulta al desplegar cada lista, por lo que el daemon
   debe estar activo.
 - `bridge`: servicio sin interfaz que se suscribe al SSE del daemon local y

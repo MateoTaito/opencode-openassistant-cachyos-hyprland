@@ -108,9 +108,10 @@ Endpoints:
 | GET | `/hotkeys` | Atajos de `[hotkeys]` para el botón Macros |
 | GET | `/models` | Modelos activos con su variante mínima y el índice actual |
 | POST | `/model` | Cambiar modelo (`provider`, `id`); reinicia la sesión |
+| GET | `/history` | Últimos mensajes de usuario/asistente de la sesión actual |
 | GET | `/events` | SSE para el plugin |
 | POST | `/ask` | Encolar consulta |
-| POST | `/explain` | Pedir explicación larga |
+| POST | `/explain` | Pedir explicación larga al modelo (API; el botón Ver más usa `full_answer`) |
 | POST | `/toggle-screen` | Punto rojo |
 | POST | `/toggle-mic` | Punto azul |
 | POST | `/toggle-voice` | Respuestas habladas on/off (Alt+V) |
@@ -126,10 +127,14 @@ El plugin lee `bridge.json`, se suscribe a `/events` y publica un único estado
 compartido en `noctalia.state` (`oa`). El widget pinta los puntos y el nombre
 del modelo; el panel renderiza respuestas, permisos y el selector de modelo. Al
 desplegar **Macros**, el panel hace una petición autenticada a `/hotkeys`; el
-daemon lee la configuración actual y devuelve los seis atajos con los valores
+daemon lee la configuración actual y devuelve los siete atajos con los valores
 predeterminados para los que no se hayan personalizado. Al desplegar el modelo,
 el panel consulta `/models` y, al elegir, llama a `/model`; el daemon rechaza el
-cambio mientras hay trabajo o un permiso pendiente.
+cambio mientras hay trabajo o un permiso pendiente. **Historial** consulta
+`/history`, que convierte los mensajes de OpenCode en una lista cronológica de
+usuario/asistente (sin razonamiento, herramientas ni contexto inyectado). **Ver
+más** expande `state.full_answer` localmente, sin llamar a `/explain` ni
+repetir la consulta.
 
 ## Tareas largas, respuestas y scripts
 

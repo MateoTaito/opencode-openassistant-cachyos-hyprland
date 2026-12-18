@@ -28,6 +28,7 @@ Trabaja siempre desde `$REPO` y luego sincroniza.
 |---|---|
 | `src/openassistant/config.py` | Defaults, esquema y escritura de `config.toml` |
 | `src/openassistant/models.py` | Modelos disponibles y elección de variante mínima |
+| `src/openassistant/history.py` | Limpieza y orden del historial de conversación |
 | `src/openassistant/daemon.py` | Estado, cola, micrófono, permisos, spinner, Alt+N |
 | `src/openassistant/opencode.py` | Descubrimiento/arranque de OpenCode, sesión y SSE |
 | `src/openassistant/voice.py` | VAD, Whisper, Piper, pausa/reanudación del micrófono |
@@ -338,7 +339,7 @@ denegados.
 
 - `plugin/dots.luau`: círculos rojo/azul, spinner de trabajo y nombre del modelo.
 - `plugin/panel.luau`: panel Alt+Z, estado, permisos, selector de modelo,
-  interruptor PTT y botones.
+  interruptor PTT, historial, **Ver más** local y botones.
 - `plugin/bridge.luau`: SSE del daemon y estado compartido `oa`.
 - `plugin/lib/api.luau`: helper HTTP/SSE.
 
@@ -417,6 +418,10 @@ Checklist manual:
 - [ ] `Alt+V` alterna voz/texto.
 - [ ] `Alt+B` crea una sesión nueva sin contexto.
 - [ ] `Alt+N` interrumpe un prompt y reactiva el micrófono.
+- [ ] El botón **Ver más** de una respuesta recortada muestra `full_answer`
+      localmente y **Ver menos** lo contrae, sin enviar `/explain`.
+- [ ] El botón **Historial** carga y muestra los mensajes de la conversación
+      actual desde `GET /history` (sin razonamiento ni contexto inyectado).
 - [ ] El interruptor PTT del panel activa/desactiva el modo y persiste en
       `[voice] push_to_talk`.
 - [ ] En modo PTT el micrófono está apagado en reposo, se abre manteniendo
