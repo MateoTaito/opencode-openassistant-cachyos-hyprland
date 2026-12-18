@@ -83,6 +83,8 @@ class VoiceConfig:
     vad_threshold: int = 300
     pause_while_speaking: bool = True
     sample_rate: int = 16000
+    # Si es true, el micrófono solo captura mientras se mantiene Alt+|.
+    push_to_talk: bool = False
     # Reservado para una futura palabra clave; el filtro actual está desactivado.
     wake_word: str = ""
     wake_word_required: bool = False
@@ -118,6 +120,7 @@ class HotkeysConfig:
     voice: str = "ALT+V"
     reset: str = "ALT+B"
     interrupt: str = "ALT+N"
+    ptt: str = "ALT+|"
 
 
 @dataclass(slots=True)
@@ -183,6 +186,7 @@ DEFAULTS: dict[str, Any] = {
         "vad_threshold": 300,
         "pause_while_speaking": True,
         "sample_rate": 16000,
+        "push_to_talk": False,
         "wake_word": "",
         "wake_word_required": False,
         "wake_followup_seconds": 0,
@@ -203,6 +207,7 @@ DEFAULTS: dict[str, Any] = {
         "voice": "ALT+V",
         "reset": "ALT+B",
         "interrupt": "ALT+N",
+        "ptt": "ALT+|",
     },
 }
 
@@ -239,48 +244,48 @@ _MODEL_VALUE_RE = re.compile(
     r"^[A-Za-z0-9._-]+/[A-Za-z0-9._:-]+(?:#[A-Za-z0-9._-]+)?$"
 )
 _SECTION_RE = re.compile(r"^\s*\[\s*([^\[\]]+?)\s*\]\s*(?:#.*)?$")
-_MODEL_LINE_RE = re.compile(r"^(\s*)model\s*=")
 
 
-def write_model_config(value: str, path: Path | None = None) -> Path:
-    """Actualiza solo assistant.model en config.toml, conservando el resto."""
-    if not _MODEL_VALUE_RE.fullmatch(value):
-        raise ValueError(f"modelo inválido: {value!r}")
+def _write_config_scalar(
+    target_section: str, key: str, literal: str, path: Path | None = None
+) -> Path:
+    """Actualiza una clave de una sección de config.toml conservando el resto."""
     config_path = (path or CONFIG_PATH).expanduser()
     try:
         text = config_path.read_text()
     except FileNotFoundError:
         text = EXAMPLE_CONFIG
     lines = text.splitlines(keepends=True)
+    key_re = re.compile(rf"^(\s*){re.escape(key)}\s*=")
     section = ""
-    assistant_start: int | None = None
+    section_start: int | None = None
     replaced = False
     for index, line in enumerate(lines):
         section_match = _SECTION_RE.match(line.rstrip("\r\n"))
         if section_match:
             section = section_match.group(1).strip()
-            if section == "assistant" and assistant_start is None:
-                assistant_start = index
+            if section == target_section and section_start is None:
+                section_start = index
             continue
-        if section != "assistant":
+        if section != target_section:
             continue
-        model_match = _MODEL_LINE_RE.match(line)
-        if model_match:
+        key_match = key_re.match(line)
+        if key_match:
             newline = line[len(line.rstrip("\r\n")):] or "\n"
-            lines[index] = f'{model_match.group(1)}model = "{value}"{newline}'
+            lines[index] = f"{key_match.group(1)}{key} = {literal}{newline}"
             replaced = True
             break
     if not replaced:
-        if assistant_start is None:
+        if section_start is None:
             if lines and not lines[-1].endswith(("\n", "\r")):
                 lines[-1] += "\n"
-            lines.extend(["\n[assistant]\n", f'model = "{value}"\n'])
+            lines.extend([f"\n[{target_section}]\n", f"{key} = {literal}\n"])
         else:
-            header = lines[assistant_start]
+            header = lines[section_start]
             newline = header[len(header.rstrip("\r\n")):] or "\n"
             if not header.endswith(("\n", "\r")):
-                lines[assistant_start] = header + newline
-            lines.insert(assistant_start + 1, f'model = "{value}"{newline}')
+                lines[section_start] = header + newline
+            lines.insert(section_start + 1, f"{key} = {literal}{newline}")
 
     config_path.parent.mkdir(parents=True, exist_ok=True)
     try:
@@ -297,6 +302,19 @@ def write_model_config(value: str, path: Path | None = None) -> Path:
     finally:
         tmp_path.unlink(missing_ok=True)
     return config_path
+
+
+def write_model_config(value: str, path: Path | None = None) -> Path:
+    """Actualiza solo assistant.model en config.toml, conservando el resto."""
+    if not _MODEL_VALUE_RE.fullmatch(value):
+        raise ValueError(f"modelo inválido: {value!r}")
+    return _write_config_scalar("assistant", "model", f'"{value}"', path)
+
+
+def write_voice_push_to_talk(enabled: bool, path: Path | None = None) -> Path:
+    """Actualiza voice.push_to_talk en config.toml conservando el resto."""
+    literal = "true" if enabled else "false"
+    return _write_config_scalar("voice", "push_to_talk", literal, path)
 
 
 def ensure_dirs() -> None:
@@ -354,6 +372,8 @@ vad_silence_ms = 700
 vad_threshold = 300
 pause_while_speaking = true
 sample_rate = 16000
+# Si es true, el micrófono solo captura mientras se mantiene Alt+|.
+push_to_talk = false
 
 [memory]
 enabled = true
@@ -373,4 +393,5 @@ mic = "ALT+C"
 voice = "ALT+V"
 reset = "ALT+B"
 interrupt = "ALT+N"
+ptt = "ALT+|"
 """

@@ -43,10 +43,13 @@ Whisper y Piper se ejecutan **localmente**; el audio no sale del equipo.
 | Voz | `Alt+V` | Desactiva el TTS; el micrófono sigue activo y responde en texto. |
 | Contexto | `Alt+B` | Borra la sesión y crea una nueva sin historial. |
 
-El micrófono empieza activo: toda frase detectada se transcribe localmente y se
-envía al modelo. Mientras hay un prompt en curso se pausa automáticamente para
-evitar duplicados y se reactiva al terminar la respuesta y el TTS. Si no quieres escucha permanente, pon `enabled = false` en
-`[voice]` o pulsa `Alt+C` al iniciar.
+El micrófono empieza activo (salvo que `voice.push_to_talk` esté activado):
+toda frase detectada se transcribe localmente y se envía al modelo. Mientras
+hay un prompt en curso se pausa automáticamente para evitar duplicados y se
+reactiva al terminar la respuesta y el TTS. Si no quieres escucha permanente,
+activa el modo push-to-talk desde el panel (`Alt+Z`), pon `push_to_talk = true`
+en `[voice]`, desactiva la voz con `enabled = false` o pulsa `Alt+C` al iniciar.
+En modo PTT el micrófono solo se abre mientras mantienes pulsado `Alt+|`.
 
 La palabra clave “oye opee” se probó y se retiró por baja precisión. Queda como
 trabajo futuro con un detector dedicado.

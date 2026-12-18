@@ -27,6 +27,7 @@ local macro_actions = {
   { key = "voice", label = "Activar o desactivar las respuestas habladas" },
   { key = "reset", label = "Iniciar una conversación nueva" },
   { key = "interrupt", label = "Interrumpir la consulta o la voz" },
+  { key = "ptt", label = "Mantener pulsado para hablar (modo PTT)" },
 }
 local MAX_MODEL_LABEL_CHARS = 20
 
@@ -47,6 +48,7 @@ local function state_signature()
     tostring(state.truncated),
     tostring(state.voice_reply_enabled),
     tostring(state.voice_online),
+    tostring(state.ptt_enabled),
     tostring(state.model or ""),
     tostring(state.model_name or ""),
     tostring(permission and (permission.id or true) or false),
@@ -56,13 +58,16 @@ local function state_signature()
 end
 
 local function voice_mode()
+  local suffix = ""
   if state.voice_reply_enabled == false then
-    return " · texto"
+    suffix = " · texto"
+  elseif state.voice_online then
+    suffix = " · voz"
   end
-  if state.voice_online then
-    return " · voz"
+  if state.ptt_enabled then
+    suffix = suffix .. " · PTT"
   end
-  return ""
+  return suffix
 end
 
 local function status_text()
@@ -303,6 +308,20 @@ local function render()
   end
 
   table.insert(body, ui.row({ gap = 8, align = "center" }, {
+    ui.label({
+      text = state.ptt_enabled and "Mantén Alt + | para hablar" or "Modo pulsar para hablar (Alt + |)",
+      fontSize = 12,
+      color = "on_surface_variant",
+      flexGrow = 1,
+    }),
+    ui.toggle({
+      key = "ptt-toggle",
+      checked = state.ptt_enabled == true,
+      onChange = "onTogglePtt",
+    }),
+  }))
+
+  table.insert(body, ui.row({ gap = 8, align = "center" }, {
     ui.input({
       key = "query-" .. tostring(open_count) .. "-" .. tostring(input_generation),
       value = draft,
@@ -516,6 +535,24 @@ function onToggleVoice()
       dirty = true
       render()
     end
+  end)
+end
+
+function onTogglePtt(value)
+  local enabled = value == "true"
+  local previous = state.ptt_enabled == true
+  state.ptt_enabled = enabled
+  dirty = true
+  render()
+  api.post("/toggle-ptt", {}, function(res)
+    if not res or not res.ok then
+      state.ptt_enabled = previous
+      local_error = api.error_text(res) or "No se pudo cambiar el modo pulsar para hablar."
+      dirty = true
+      render()
+      return
+    end
+    refresh_state()
   end)
 end
 

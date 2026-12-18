@@ -105,6 +105,21 @@ def cmd_toggle(kind: str) -> int:
     return 0
 
 
+def cmd_ptt_start(_: argparse.Namespace) -> int:
+    print(json.dumps(api("POST", "/ptt-start", {}), ensure_ascii=False))
+    return 0
+
+
+def cmd_ptt_stop(_: argparse.Namespace) -> int:
+    print(json.dumps(api("POST", "/ptt-stop", {}), ensure_ascii=False))
+    return 0
+
+
+def cmd_toggle_ptt(_: argparse.Namespace) -> int:
+    print(json.dumps(api("POST", "/toggle-ptt", {}), ensure_ascii=False))
+    return 0
+
+
 def cmd_interrupt(_: argparse.Namespace) -> int:
     print(json.dumps(api("POST", "/interrupt", {}), ensure_ascii=False))
     return 0
@@ -370,7 +385,15 @@ def cmd_render_agent(_: argparse.Namespace) -> int:
 def cmd_render_binds(_: argparse.Namespace) -> int:
     cfg = load_config()
     def key(value: str) -> str:
-        return " + ".join(part.strip() for part in value.split("+") if part.strip())
+        parts = []
+        for part in value.split("+"):
+            part = part.strip()
+            if not part:
+                continue
+            if part == "|":
+                part = "bar"
+            parts.append(part)
+        return " + ".join(parts)
     content = f"""-- Generado por openassistant. No editar a mano: usa `openassistant render-binds`.
 hl.bind("{key(cfg.hotkeys.screen)}", hl.dsp.exec_cmd("openassistant toggle-screen"))
 hl.bind("{key(cfg.hotkeys.panel)}", hl.dsp.exec_cmd("noctalia msg panel-toggle {PLUGIN_ID}:panel"))
@@ -378,6 +401,8 @@ hl.bind("{key(cfg.hotkeys.mic)}", hl.dsp.exec_cmd("openassistant toggle-mic"))
 hl.bind("{key(cfg.hotkeys.voice)}", hl.dsp.exec_cmd("openassistant toggle-voice"))
 hl.bind("{key(cfg.hotkeys.reset)}", hl.dsp.exec_cmd("openassistant reset"))
 hl.bind("{key(cfg.hotkeys.interrupt)}", hl.dsp.exec_cmd("openassistant interrupt"))
+hl.bind("{key(cfg.hotkeys.ptt)}", hl.dsp.exec_cmd("openassistant ptt-start"))
+hl.bind("{key(cfg.hotkeys.ptt)}", hl.dsp.exec_cmd("openassistant ptt-stop"), {{ release = true }})
 """
     BINDS_PATH.parent.mkdir(parents=True, exist_ok=True)
     BINDS_PATH.write_text(content)
@@ -573,7 +598,7 @@ def cmd_doctor(_: argparse.Namespace) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="openassistant", description="OpenAssistant para CachyOS + Hyprland")
-    parser.add_argument("--version", action="version", version="openassistant 0.1.22")
+    parser.add_argument("--version", action="version", version="openassistant 0.1.23")
     sub = parser.add_subparsers(dest="command", required=True)
 
     p = sub.add_parser("status", help="Muestra el estado del daemon")
@@ -594,6 +619,15 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("toggle-voice", help="Activa/desactiva las respuestas habladas")
     p.set_defaults(func=lambda _: cmd_toggle("voice"))
+
+    p = sub.add_parser("toggle-ptt", help="Activa/desactiva el modo push-to-talk")
+    p.set_defaults(func=cmd_toggle_ptt)
+
+    p = sub.add_parser("ptt-start", help="Inicia la captura push-to-talk")
+    p.set_defaults(func=cmd_ptt_start)
+
+    p = sub.add_parser("ptt-stop", help="Detiene la captura push-to-talk y envía el audio")
+    p.set_defaults(func=cmd_ptt_stop)
 
     p = sub.add_parser("reset", help="Reinicia el agente y borra el contexto")
     p.set_defaults(func=cmd_reset)

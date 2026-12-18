@@ -104,6 +104,26 @@ openassistant speak "Prueba de voz"
 - La palabra clave “oye opee” se retiró por baja precisión; no hace falta decir
   nada especial, pero tampoco hay filtro contra conversaciones de fondo.
 
+## El modo pulsar para hablar (Alt+|) no activa el micrófono
+
+- Activa el interruptor **Modo pulsar para hablar (Alt + |)** en el panel
+  (`Alt+Z`) o inicia el daemon; el valor queda en `[voice] push_to_talk`.
+- Comprueba que el bind se generó y está cargado:
+
+```bash
+openassistant render-binds
+hyprctl reload
+hyprctl binds -j | jq '.[] | select(.key | ascii_downcase == "bar")'
+```
+
+- En teclado latinoamericano `|` es la tecla a la izquierda del `1` (keysym
+  `bar`). El modo PTT guarda `ptt = "ALT+|"` y genera los binds de pulsar y
+  soltar.
+- En modo PTT el punto azul solo se enciende mientras mantienes pulsado
+  `Alt+|`; al soltar se transcribe y se envía. Si sueltas demasiado rápido o no
+  se detecta voz, no se envía nada.
+- Revisa el log si no reacciona: `journalctl --user -u openassistantd.service -f`.
+
 ## “He alcanzado el máximo de pasos del agente”
 
 El agente tiene un límite de `steps` (por defecto 24). Cada ronda de razonamiento

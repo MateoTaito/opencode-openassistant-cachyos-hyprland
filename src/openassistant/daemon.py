@@ -16,7 +16,15 @@ from typing import Any
 
 from aiohttp import web
 
-from .config import CONFIG_PATH, Config, RUNTIME_DIR, ensure_dirs, load_config, write_model_config
+from .config import (
+    CONFIG_PATH,
+    Config,
+    RUNTIME_DIR,
+    ensure_dirs,
+    load_config,
+    write_model_config,
+    write_voice_push_to_talk,
+)
 from .memory import MemoryStore, extract_memories_from_messages, extract_paths_from_text, is_action_prompt
 from .models import build_model_choices, fallback_model_name, find_model_index
 from .notes import NotesStore, Task
@@ -198,6 +206,7 @@ class Assistant:
         self.state = State(
             screen_enabled=cfg.screen.enabled and cfg.screen.mode != "off",
             mic_enabled=False,
+            ptt_enabled=bool(cfg.voice.push_to_talk),
             model=cfg.assistant.model,
             model_name=fallback_model_name(cfg.assistant.model),
         )
@@ -215,6 +224,11 @@ class Assistant:
         self._stopping = False
         self._mic_paused_by_work = False
         self._mic_active_for_permission = False
+        self._ptt_held = False
+        self._ptt_lock = asyncio.Lock()
+        # Evita dejar el micrófono abierto si un toque rápido procesa el stop
+        # antes que el start en el daemon.
+        self._ptt_orphan_stop_at = 0.0
         self._prompt_tasks: set[asyncio.Task[None]] = set()
         self._turn_started_ms = 0
         self._turn_prompt = ""
@@ -385,8 +399,12 @@ class Assistant:
             await self.voice.start()
             self.state.voice_online = self.voice.available
             if self.voice.available:
-                await self.voice.set_mic(True)
-                self.state.mic_enabled = True
+                if self.state.ptt_enabled:
+                    await self.voice.set_mic(False)
+                    self.state.mic_enabled = False
+                else:
+                    await self.voice.set_mic(True)
+                    self.state.mic_enabled = True
             else:
                 LOG.warning("Voz no disponible: %s", self.voice.reason)
         self._publish_state()
@@ -430,6 +448,8 @@ class Assistant:
         asyncio.create_task(self.bus.publish("state", self.state.snapshot()))
 
     async def _pause_mic_for_work(self) -> None:
+        if self.state.ptt_enabled:
+            return
         if self._mic_paused_by_work:
             return
         if self.voice is None or not self.voice.available or not self.state.mic_enabled:
@@ -443,12 +463,16 @@ class Assistant:
         if self._stopping or not self._mic_paused_by_work or self.state.working:
             return
         self._mic_paused_by_work = False
+        if self.state.ptt_enabled:
+            return
         if self.voice is not None and self.voice.available:
             enabled = await self.voice.set_mic(True)
             self.state.mic_enabled = enabled
         self._publish_state()
 
     async def _enable_mic_for_permission(self) -> None:
+        if self.state.ptt_enabled:
+            return
         if not self._mic_paused_by_work or self._mic_active_for_permission:
             return
         if self.voice is None or not self.voice.available:
@@ -867,6 +891,9 @@ class Assistant:
         return self.state.screen_enabled
 
     async def toggle_mic(self) -> bool:
+        if self.state.ptt_enabled:
+            LOG.info("Micrófono controlado por modo push-to-talk")
+            return self.state.mic_enabled
         if self.state.working and self._mic_paused_by_work and not self.state.mic_enabled:
             LOG.info("Micrófono pausado automáticamente mientras el asistente trabaja")
             return False
@@ -894,10 +921,111 @@ class Assistant:
         self._publish_state()
         return self.state.voice_reply_enabled
 
+    async def _transcribe_ptt(self, pcm: bytes) -> None:
+        if self.voice is None:
+            return
+        try:
+            await self.voice.transcribe_and_emit(pcm)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            LOG.exception("No se pudo transcribir push-to-talk")
+
+    async def _stop_ptt_locked(self, transcribe: bool) -> None:
+        self._ptt_held = False
+        pcm: bytes | None = None
+        if self.voice is not None:
+            try:
+                pcm = await self.voice.stop_ptt()
+            except Exception:
+                LOG.exception("Error cerrando push-to-talk")
+        self.state.mic_enabled = False
+        self._publish_state()
+        if transcribe and pcm and self.voice is not None:
+            task = asyncio.create_task(self._transcribe_ptt(pcm))
+            self._prompt_tasks.add(task)
+            task.add_done_callback(self._prompt_tasks.discard)
+
+    async def _cancel_ptt(self) -> None:
+        async with self._ptt_lock:
+            if self._ptt_held:
+                await self._stop_ptt_locked(transcribe=False)
+
+    async def ptt_start(self) -> bool:
+        if not self.state.ptt_enabled or self.voice is None or not self.voice.available:
+            return False
+        async with self._ptt_lock:
+            if self._ptt_held:
+                return True
+            if self._ptt_orphan_stop_at and time.monotonic() - self._ptt_orphan_stop_at < 0.35:
+                self._ptt_orphan_stop_at = 0.0
+                return False
+            if self.state.tts_active:
+                return False
+            awaiting_answer = bool(
+                self._pending_permission is not None
+                or self._pending_stale
+                or self.state.question is not None
+            )
+            if self.state.working and not awaiting_answer:
+                return False
+            started = await self.voice.start_ptt()
+            if not started:
+                self.state.mic_enabled = False
+                self._publish_state()
+                return False
+            self._ptt_held = True
+            self._mic_paused_by_work = False
+            self.state.mic_enabled = True
+            self._publish_state()
+            LOG.info("Push-to-talk: captura iniciada")
+            return True
+
+    async def ptt_stop(self) -> None:
+        async with self._ptt_lock:
+            if not self._ptt_held:
+                self._ptt_orphan_stop_at = time.monotonic()
+                return
+            await self._stop_ptt_locked(transcribe=True)
+            LOG.info("Push-to-talk: captura detenida")
+
+    async def set_ptt_enabled(self, enabled: bool) -> bool:
+        enabled = bool(enabled)
+        async with self._ptt_lock:
+            if self._ptt_held:
+                await self._stop_ptt_locked(transcribe=False)
+            self.state.ptt_enabled = enabled
+            if enabled:
+                if self.voice is not None and self.voice.available:
+                    await self.voice.set_mic(False)
+                self.state.mic_enabled = False
+                self._mic_paused_by_work = False
+                self._mic_active_for_permission = False
+            else:
+                if self.voice is not None and self.voice.available:
+                    if self.state.working:
+                        self._mic_paused_by_work = True
+                    else:
+                        enabled_mic = await self.voice.set_mic(True)
+                        self.state.mic_enabled = enabled_mic
+            try:
+                await asyncio.to_thread(write_voice_push_to_talk, enabled, CONFIG_PATH)
+                self.cfg.voice.push_to_talk = enabled
+                self._config_mtime = self._read_config_mtime()
+            except Exception:
+                LOG.exception("No se pudo guardar push_to_talk en la configuración")
+            LOG.info("Modo push-to-talk -> %s", "on" if enabled else "off")
+            self._publish_state()
+            return enabled
+
+    async def toggle_ptt(self) -> bool:
+        return await self.set_ptt_enabled(not self.state.ptt_enabled)
+
     async def reset_session(self) -> str:
         LOG.info("Reiniciando la sesión de OpenCode")
         if self.voice is not None:
             await self.voice.stop_speaking()
+        await self._cancel_ptt()
         try:
             await self.client.interrupt()
         except Exception:
@@ -1015,6 +1143,7 @@ class Assistant:
         LOG.info("Interrupción solicitada")
         if self.voice is not None:
             await self.voice.stop_speaking()
+        await self._cancel_ptt()
         if self._pending_stale:
             self._pending_stale = []
             self._held_prompt = None
@@ -1156,6 +1285,20 @@ def make_app(assistant: Assistant, token: str) -> web.Application:
         enabled = await assistant.toggle_voice()
         return web.json_response({"ok": True, "voice_reply_enabled": enabled})
 
+    async def toggle_ptt(_: web.Request) -> web.Response:
+        enabled = await assistant.toggle_ptt()
+        return web.json_response({"ok": True, "ptt_enabled": enabled})
+
+    async def ptt_start(_: web.Request) -> web.Response:
+        started = await assistant.ptt_start()
+        return web.json_response(
+            {"ok": True, "active": started, "mic_enabled": assistant.state.mic_enabled}
+        )
+
+    async def ptt_stop(_: web.Request) -> web.Response:
+        await assistant.ptt_stop()
+        return web.json_response({"ok": True, "mic_enabled": assistant.state.mic_enabled})
+
     async def reset_session(_: web.Request) -> web.Response:
         session_id = await assistant.reset_session()
         return web.json_response({"ok": True, "session_id": session_id})
@@ -1213,6 +1356,9 @@ def make_app(assistant: Assistant, token: str) -> web.Application:
     app.router.add_post("/toggle-screen", toggle_screen)
     app.router.add_post("/toggle-mic", toggle_mic)
     app.router.add_post("/toggle-voice", toggle_voice)
+    app.router.add_post("/toggle-ptt", toggle_ptt)
+    app.router.add_post("/ptt-start", ptt_start)
+    app.router.add_post("/ptt-stop", ptt_stop)
     app.router.add_post("/reset", reset_session)
     app.router.add_post("/permission", permission)
     app.router.add_post("/interrupt", interrupt)

@@ -33,6 +33,10 @@ Probado en:
   asistente responde solo en el panel.
 - **Alt+B** reinicia el agente y borra el contexto de la conversación.
 - **Alt+N** interrumpe el prompt actual, detiene la voz y reactiva el micrófono.
+- **Modo pulsar para hablar (PTT)**: se activa o desactiva desde el interruptor
+  del panel (`Alt+Z`). Mientras está activo, el micrófono solo captura cuando
+  mantienes pulsado **Alt+|** y no envía ni responde nada hasta que sueltas las
+  teclas.
 - Mientras trabaja aparece un **spinner** junto a los puntos y el micrófono se
   pausa automáticamente para no capturar duplicados. Se reactiva al terminar.
 - Guarda memoria de apps abiertas, rutas de archivos/carpetas y búsquedas
@@ -63,7 +67,7 @@ Probado en:
 ## Atajos
 
 Abre el panel con `Alt+Z` y pulsa **Macros**, junto a **Enviar**, para ver tus
-seis atajos y sus acciones. Pulsa **Macros** de nuevo para ocultar la lista.
+siete atajos y sus acciones. Pulsa **Macros** de nuevo para ocultar la lista.
 El panel muestra las combinaciones de la sección `[hotkeys]` de tu configuración;
 estos son los valores predeterminados:
 
@@ -75,6 +79,7 @@ estos son los valores predeterminados:
 | `Alt+V` | Respuestas habladas on/off; sigue escuchando y responde solo en texto |
 | `Alt+B` | Reinicia el agente y borra el contexto de la conversación |
 | `Alt+N` | Interrumpe el prompt actual y detiene la voz |
+| `Alt+|` | Mantener pulsado para hablar en modo PTT |
 
 El panel también incluye botones de volumen (voz/texto) y refresh (reiniciar
 contexto) equivalentes a `Alt+V` y `Alt+B`.
@@ -128,6 +133,7 @@ openassistant speak "Prueba de voz"
 openassistant toggle-screen
 openassistant toggle-mic
 openassistant toggle-voice
+openassistant toggle-ptt
 openassistant reset
 openassistant memory list
 openassistant memory find "tesis"
@@ -138,6 +144,23 @@ Desde el panel (`Alt+Z`) escribe la pregunta y pulsa Enter. La respuesta se
 queda en el panel y se lee en voz alta.
 
 ### Tareas largas y scripts reutilizables
+
+### Modo pulsar para hablar
+
+En el panel (`Alt+Z`) hay un interruptor **Modo pulsar para hablar (Alt + |)**.
+Al activarlo:
+
+- el micrófono queda apagado en reposo (el punto azul no está encendido);
+- mantener pulsado **Alt+|** abre el micrófono y captura el audio;
+- el silencio intermedio no dispara respuestas: se recoge todo hasta soltar;
+- al soltar las teclas se cierra el micrófono, se transcribe y se envía la
+  instrucción; si no hubo voz, no se envía nada;
+- el modo queda guardado en `[voice] push_to_talk` y se restaura al reiniciar;
+- mientras el modo está activo, `Alt+C` no activa el micrófono permanente;
+- para responder a un permiso o a una pregunta pendiente en modo PTT, mantén
+  pulsado **Alt+|** mientras dices “sí” o “no”.
+
+Al desactivar el interruptor se vuelve al micrófono siempre activo habitual.
 
 Para tareas que necesitan varios inputs o pasos encadenados, el agente:
 
@@ -201,6 +224,8 @@ stt_language = "es"
 tts_voice = "es_ES-davefx-medium"
 vad_silence_ms = 700
 vad_threshold = 300
+# true: micrófono solo activo manteniendo Alt+| (modo push-to-talk).
+push_to_talk = false
 
 [memory]
 enabled = true
@@ -220,6 +245,7 @@ mic = "ALT+C"
 voice = "ALT+V"
 reset = "ALT+B"
 interrupt = "ALT+N"
+ptt = "ALT+|"
 ```
 
 Para cambiar de modelo puedes usar el selector del panel (`Alt+Z`) o editar el
@@ -260,9 +286,10 @@ respuestas habladas están activas (`Alt+V`). Responde “sí” o “no”.
 - Las capturas se guardan temporalmente en `/tmp/openassistant` y se borran al
   terminar la consulta.
 - El audio no se guarda.
-- El micrófono empieza **activo** y toda frase detectada se transcribe y se envía
-  al modelo. Mientras hay un prompt en curso se pausa automáticamente y se
-  reactiva al terminar. `Alt+C` lo apaga y el punto azul desaparece.
+- El micrófono empieza **activo** (salvo en modo PTT) y toda frase detectada se
+  transcribe y se envía al modelo. Mientras hay un prompt en curso se pausa
+  automáticamente y se reactiva al terminar. `Alt+C` lo apaga y el punto azul
+  desaparece. En modo PTT solo se captura mientras mantienes `Alt+|`.
 - El punto rojo indica que la captura está habilitada; `Alt+X` la apaga.
 - Whisper y Piper corren localmente. Solo el texto (y la captura, si está
   activa) se envía a OpenCode.

@@ -104,7 +104,7 @@ Endpoints:
 | Método | Ruta | Uso |
 |---|---|---|
 | GET | `/health` | Comprobación sin auth |
-| GET | `/state` | Estado actual (incluye `model` y `model_name`) |
+| GET | `/state` | Estado actual (incluye `model`, `model_name`, `ptt_enabled` y `mic_enabled`) |
 | GET | `/hotkeys` | Atajos de `[hotkeys]` para el botón Macros |
 | GET | `/models` | Modelos activos con su variante mínima y el índice actual |
 | POST | `/model` | Cambiar modelo (`provider`, `id`); reinicia la sesión |
@@ -114,6 +114,9 @@ Endpoints:
 | POST | `/toggle-screen` | Punto rojo |
 | POST | `/toggle-mic` | Punto azul |
 | POST | `/toggle-voice` | Respuestas habladas on/off (Alt+V) |
+| POST | `/toggle-ptt` | Activar/desactivar modo push-to-talk desde el panel |
+| POST | `/ptt-start` | Abrir micrófono al pulsar Alt+\| (solo en modo PTT) |
+| POST | `/ptt-stop` | Cerrar micrófono al soltar y transcribir el audio |
 | POST | `/reset` | Nueva sesión sin contexto (Alt+B) |
 | POST | `/permission` | Resolver permiso |
 | POST | `/speak` | Probar TTS |
@@ -159,6 +162,13 @@ cambio mientras hay trabajo o un permiso pendiente.
 - El micrófono se fija por nombre de nodo PipeWire
   (`alsa_input.usb-SteelSeries_Arctis_Nova_7P-00.mono-fallback`), con fallback
   al source por defecto.
+- **Push-to-talk (`voice.push_to_talk`)**: en reposo el micrófono está apagado
+  (no hay `parec`). El bind de Hyprland `Alt+|` llama a `ptt-start` al pulsar y
+  `ptt-stop` con `{ release = true }` al soltar. `VoiceEngine` acumula los frames
+  durante la pulsación sin emitir por VAD intermedio; al soltar cierra `parec`,
+  descarta silencios/audios demasiado cortos (menos de 180 ms o sin voz) y
+  transcribe el audio completo antes de llamar a `_on_transcript`. El estado se
+  guarda en `config.toml` y el panel lo muestra con el interruptor PTT.
 
 ## Memoria y rutinas
 

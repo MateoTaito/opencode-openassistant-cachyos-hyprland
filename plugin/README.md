@@ -3,16 +3,20 @@
 Este plugin aporta la interfaz de OpenAssistant dentro de Noctalia:
 
 - `dots`: dos círculos en la barra. Rojo = captura de pantalla activa;
-  azul = micrófono activo. Al lado muestra el nombre del modelo actual y lo
-  incluye en el tooltip.
+  azul = micrófono capturando ahora (en modo PTT solo mientras mantienes
+  `Alt+|`). Al lado muestra el nombre del modelo actual y lo incluye en el
+  tooltip.
 - `panel`: panel flotante arriba a la derecha para consultas de texto y
   permisos. Se abre con `Alt+Z` o con `noctalia msg panel-toggle
   mateotaito/openassistant:panel`. Junto a **OpenAssistant** muestra el modelo
   actual; al pulsarlo consulta `/models` y abre un selector con los modelos
   disponibles en su variante de menor razonamiento. Al elegir uno envía
-  `POST /model` y se reinicia la conversación. El botón **Macros**, junto a
-  **Enviar**, muestra u oculta los atajos configurados. El panel consulta al
-  desplegar cada lista, por lo que el daemon debe estar activo.
+  `POST /model` y se reinicia la conversación. Incluye un interruptor **Modo
+  pulsar para hablar (Alt + |)** que activa/desactiva `POST /toggle-ptt`; en
+  modo PTT el micrófono solo captura mientras se mantiene pulsado `Alt+|`. El
+  botón **Macros**, junto a **Enviar**, muestra u oculta los atajos
+  configurados. El panel consulta al desplegar cada lista, por lo que el daemon
+  debe estar activo.
 - `bridge`: servicio sin interfaz que se suscribe al SSE del daemon local y
   comparte el estado `oa` con el widget y el panel.
 

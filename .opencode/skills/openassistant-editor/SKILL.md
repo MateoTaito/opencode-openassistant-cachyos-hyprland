@@ -115,7 +115,7 @@ Defaults del repo: `src/openassistant/config.py` y `config/config.example.toml`.
 |---|---|
 | `[assistant]` | `model`, `steps`, `response_timeout_s`, `max_lines`, `max_chars`, `executive_mode`, `end_marker` |
 | `[screen]` | `enabled`, `mode`, `capture`, `quality` |
-| `[voice]` | `enabled`, `mic_node`, `stt_model`, `stt_language`, `tts_voice`, `vad_*` |
+| `[voice]` | `enabled`, `mic_node`, `stt_model`, `stt_language`, `tts_voice`, `vad_*`, `push_to_talk` |
 | `[memory]` | `enabled`, `auto_save`, `save_searches`, `max_entries`, `context_entries` |
 | `[hotkeys]` | `screen`, `panel`, `mic`, `voice`, `reset`, `interrupt` |
 | `[server]` | `host`, `port` |
@@ -137,7 +137,11 @@ Reglas:
 - La barra muestra el nombre del modelo (`state.model_name`) junto a los dos
   círculos (pantalla/micrófono).
 - `hotkeys.interrupt` controla `Alt+N`; `reset` controla `Alt+B`; `voice`
-  controla `Alt+V`; `mic` controla `Alt+C`; `screen` controla `Alt+X`.
+  controla `Alt+V`; `mic` controla `Alt+C`; `screen` controla `Alt+X`; `ptt`
+  controla `Alt+|` (push-to-talk, con bind de pulsar y soltar).
+- `voice.push_to_talk = true` mantiene el micrófono apagado en reposo y solo lo
+  abre mientras se mantiene `Alt+|`; al soltar transcribe y recién entonces
+  envía. El interruptor del panel (`POST /toggle-ptt`) persiste el valor.
 - `voice.tts_voice` debe tener el formato `locale-hablante-calidad` que usa
   `openassistant setup-voice`.
 
@@ -215,6 +219,20 @@ proyecto, no solo del usuario.
   se conserva.
 - Tras cambiar el prompt o los permisos, prueba una lectura permitida, una
   edición que pida permiso, un comando bloqueado y una tarea larga simulada.
+
+### Modo pulsar para hablar (PTT)
+
+- Activar/desactivar: interruptor **Modo pulsar para hablar (Alt + |)** en el
+  panel (`Alt+Z`) o `openassistant toggle-ptt`. Se guarda en
+  `[voice] push_to_talk`.
+- Mientras el modo está activo, `mic_enabled` solo es `true` durante la
+  pulsación de `Alt+|`; `VoiceEngine` no emite por VAD intermedio y transcribe
+  todo el audio al soltar. Ignora silencios y audios sin voz.
+- El bind se genera con `openassistant render-binds`: `openassistant ptt-start`
+  al pulsar y `openassistant ptt-stop` con `{ release = true }` al soltar.
+  `ptt = "ALT+|"` se traduce al keysym de Hyprland `bar`.
+- En modo PTT `Alt+C` no activa el micrófono permanente y los permisos/preguntas
+  se responden manteniendo `Alt+|` mientras se dice “sí” o “no”.
 
 ### Cambiar la voz o el micrófono
 
@@ -319,7 +337,8 @@ denegados.
 ### Editar el plugin Noctalia
 
 - `plugin/dots.luau`: círculos rojo/azul, spinner de trabajo y nombre del modelo.
-- `plugin/panel.luau`: panel Alt+Z, estado, permisos, selector de modelo y botones.
+- `plugin/panel.luau`: panel Alt+Z, estado, permisos, selector de modelo,
+  interruptor PTT y botones.
 - `plugin/bridge.luau`: SSE del daemon y estado compartido `oa`.
 - `plugin/lib/api.luau`: helper HTTP/SSE.
 
@@ -368,6 +387,7 @@ Campos que el plugin consume desde `noctalia.state` (`oa`):
 | `tts_active` | Piper está hablando |
 | `mic_enabled` | Captura activa ahora (no preferencia histórica) |
 | `voice_reply_enabled` | Alt+V: respuestas habladas on/off |
+| `ptt_enabled` | Modo push-to-talk: micrófono solo con Alt+\| mantenido |
 | `screen_enabled` | Alt+X: captura on/off |
 | `model` | Modelo configurado (`proveedor/modelo#variante`) |
 | `model_name` | Nombre visible del modelo en panel y barra |
@@ -397,6 +417,10 @@ Checklist manual:
 - [ ] `Alt+V` alterna voz/texto.
 - [ ] `Alt+B` crea una sesión nueva sin contexto.
 - [ ] `Alt+N` interrumpe un prompt y reactiva el micrófono.
+- [ ] El interruptor PTT del panel activa/desactiva el modo y persiste en
+      `[voice] push_to_talk`.
+- [ ] En modo PTT el micrófono está apagado en reposo, se abre manteniendo
+      `Alt+|`, y no responde hasta soltar.
 - [ ] `Alt+Z` abre el panel.
 - [ ] Una respuesta con razonamiento filtrado o `MAXIMUM STEPS REACHED` se
       muestra saneada (cubierto en `tests/test_long_tasks.py`).

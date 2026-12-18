@@ -41,6 +41,8 @@ vad_silence_ms = 700
 vad_threshold = 300
 pause_while_speaking = true
 sample_rate = 16000
+# Si es true, el micrófono solo captura mientras se mantiene Alt+|.
+push_to_talk = false
 
 [memory]
 enabled = true
@@ -66,3 +68,4 @@ mic = "ALT+C"
 voice = "ALT+V"
 reset = "ALT+B"
 interrupt = "ALT+N"
+ptt = "ALT+|"

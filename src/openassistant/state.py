@@ -14,6 +14,7 @@ class State:
     mic_enabled: bool = False
     voice_online: bool = False
     voice_reply_enabled: bool = True
+    ptt_enabled: bool = False
     busy: bool = False
     working: bool = False
     tts_active: bool = False

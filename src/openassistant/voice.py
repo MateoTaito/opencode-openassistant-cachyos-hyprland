@@ -75,6 +75,9 @@ class VoiceEngine:
         self._silence = 0
         self._speech = 0
         self._frames = 0
+        self._ptt_active = False
+        self._ptt_pcm = bytearray()
+        self._ptt_speech_frames = 0
         self._silence_frames = max(1, cfg.voice.vad_silence_ms // FRAME_MS)
         self._model_dir = Path.home() / ".local" / "share" / "openassistant" / "models"
         self._piper_model = self._model_dir / "piper" / f"{cfg.voice.tts_voice}.onnx"
@@ -122,6 +125,42 @@ class VoiceEngine:
         else:
             await self._stop_capture()
         return self._mic_enabled
+
+    async def start_ptt(self) -> bool:
+        """Abre el micrófono para push-to-talk y recoge audio hasta stop_ptt."""
+        if not self.available:
+            return False
+        self._ptt_active = True
+        self._ptt_pcm.clear()
+        self._ptt_speech_frames = 0
+        self._reset_vad()
+        await self.set_mic(True)
+        if self._capture is None:
+            self._ptt_active = False
+            self._ptt_pcm.clear()
+            self._ptt_speech_frames = 0
+            return False
+        return True
+
+    def _finish_ptt_audio(self) -> bytes | None:
+        pcm = bytes(self._ptt_pcm)
+        speech_frames = self._ptt_speech_frames
+        self._ptt_pcm.clear()
+        self._ptt_speech_frames = 0
+        if len(pcm) < FRAME_BYTES * 6 or speech_frames < 2:
+            return None
+        return pcm
+
+    async def stop_ptt(self) -> bytes | None:
+        """Cierra el micrófono y devuelve el audio completo si hubo voz."""
+        if not self._ptt_active:
+            return None
+        self._ptt_active = False
+        await self.set_mic(False)
+        return self._finish_ptt_audio()
+
+    async def transcribe_and_emit(self, pcm: bytes) -> None:
+        await self._transcribe_and_emit(pcm)
 
     async def _source_args(self) -> list[str]:
         args = [
@@ -203,6 +242,14 @@ class VoiceEngine:
     def _process_frame(self, frame: bytes) -> bytes | None:
         """VAD state machine. Returns a complete utterance, or None."""
         if len(frame) != FRAME_BYTES:
+            return None
+        if self._ptt_active:
+            if self._speaking:
+                return None
+            rms = audioop.rms(frame, 2)
+            self._ptt_pcm.extend(frame)
+            if rms >= self.cfg.voice.vad_threshold:
+                self._ptt_speech_frames += 1
             return None
         if self._speaking:
             self._reset_vad()
@@ -375,5 +422,8 @@ class VoiceEngine:
 
     async def close(self) -> None:
         await self.stop_speaking()
+        self._ptt_active = False
+        self._ptt_pcm.clear()
+        self._ptt_speech_frames = 0
         await self._stop_capture()
         self.available = False
