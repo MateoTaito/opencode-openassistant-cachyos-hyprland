@@ -169,7 +169,9 @@ repetir la consulta.
   `pactl list short sources`), con fallback al source por defecto si no está.
 - **Push-to-talk (`voice.push_to_talk`)**: en reposo el micrófono está apagado
   (no hay `parec`). El bind de Hyprland `Alt+|` llama a `ptt-start` al pulsar y
-  `ptt-stop` con `{ release = true }` al soltar. `VoiceEngine` acumula los frames
+  `ptt-stop` con `{ release = true }` al soltar. Los binds generados invocan
+  `$HOME/.local/bin/openassistant` porque Hyprland no hereda el `PATH` del shell
+  y no encuentra `~/.local/bin`. `VoiceEngine` acumula los frames
   durante la pulsación sin emitir por VAD intermedio; al soltar cierra `parec`,
   descarta silencios/audios demasiado cortos (menos de 180 ms o sin voz) y
   transcribe el audio completo antes de llamar a `_on_transcript`. El estado se

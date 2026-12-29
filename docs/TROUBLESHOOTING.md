@@ -122,6 +122,10 @@ hyprctl binds -j | jq '.[] | select(.key | ascii_downcase == "bar")'
 - En teclado latinoamericano `|` es la tecla a la izquierda del `1` (keysym
   `bar`). El modo PTT guarda `ptt = "ALT+|"` y genera los binds de pulsar y
   soltar.
+- Hyprland no hereda el `PATH` del shell (no incluye `~/.local/bin`), así que
+  los binds generados usan `$HOME/.local/bin/openassistant` en vez del comando
+  pelado `openassistant`. Si un bind dice `openassistant: command not found`,
+  vuelve a ejecutar `openassistant render-binds` y `hyprctl reload`.
 - En modo PTT el punto azul solo se enciende mientras mantienes pulsado
   `Alt+|`; al soltar se transcribe y se envía. Si sueltas demasiado rápido o no
   se detecta voz, no se envía nada.

@@ -5,6 +5,7 @@ import importlib.util
 from dataclasses import asdict
 import json
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -382,8 +383,24 @@ def cmd_render_agent(_: argparse.Namespace) -> int:
     return 0
 
 
+def _binds_cli_command() -> str:
+    """Ruta al binario para los binds de Hyprland.
+
+    Hyprland no hereda el PATH del shell (no incluye ~/.local/bin), así que un
+    comando pelado `openassistant` falla con "command not found". Preferimos la
+    ruta estándar del instalador con $HOME (el shell de exec_cmd lo expande).
+    """
+    if (Path.home() / ".local" / "bin" / "openassistant").exists():
+        return "$HOME/.local/bin/openassistant"
+    found = shutil.which("openassistant")
+    if found:
+        return shlex.quote(str(Path(found)))
+    return "$HOME/.local/bin/openassistant"
+
+
 def cmd_render_binds(_: argparse.Namespace) -> int:
     cfg = load_config()
+    cli = _binds_cli_command()
     def key(value: str) -> str:
         parts = []
         for part in value.split("+"):
@@ -395,14 +412,14 @@ def cmd_render_binds(_: argparse.Namespace) -> int:
             parts.append(part)
         return " + ".join(parts)
     content = f"""-- Generado por openassistant. No editar a mano: usa `openassistant render-binds`.
-hl.bind("{key(cfg.hotkeys.screen)}", hl.dsp.exec_cmd("openassistant toggle-screen"))
+hl.bind("{key(cfg.hotkeys.screen)}", hl.dsp.exec_cmd("{cli} toggle-screen"))
 hl.bind("{key(cfg.hotkeys.panel)}", hl.dsp.exec_cmd("noctalia msg panel-toggle {PLUGIN_ID}:panel"))
-hl.bind("{key(cfg.hotkeys.mic)}", hl.dsp.exec_cmd("openassistant toggle-mic"))
-hl.bind("{key(cfg.hotkeys.voice)}", hl.dsp.exec_cmd("openassistant toggle-voice"))
-hl.bind("{key(cfg.hotkeys.reset)}", hl.dsp.exec_cmd("openassistant reset"))
-hl.bind("{key(cfg.hotkeys.interrupt)}", hl.dsp.exec_cmd("openassistant interrupt"))
-hl.bind("{key(cfg.hotkeys.ptt)}", hl.dsp.exec_cmd("openassistant ptt-start"))
-hl.bind("{key(cfg.hotkeys.ptt)}", hl.dsp.exec_cmd("openassistant ptt-stop"), {{ release = true }})
+hl.bind("{key(cfg.hotkeys.mic)}", hl.dsp.exec_cmd("{cli} toggle-mic"))
+hl.bind("{key(cfg.hotkeys.voice)}", hl.dsp.exec_cmd("{cli} toggle-voice"))
+hl.bind("{key(cfg.hotkeys.reset)}", hl.dsp.exec_cmd("{cli} reset"))
+hl.bind("{key(cfg.hotkeys.interrupt)}", hl.dsp.exec_cmd("{cli} interrupt"))
+hl.bind("{key(cfg.hotkeys.ptt)}", hl.dsp.exec_cmd("{cli} ptt-start"))
+hl.bind("{key(cfg.hotkeys.ptt)}", hl.dsp.exec_cmd("{cli} ptt-stop"), {{ release = true }})
 """
     BINDS_PATH.parent.mkdir(parents=True, exist_ok=True)
     BINDS_PATH.write_text(content)
@@ -607,7 +624,7 @@ def cmd_doctor(_: argparse.Namespace) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="openassistant", description="OpenAssistant para CachyOS + Hyprland")
-    parser.add_argument("--version", action="version", version="openassistant 0.1.25")
+    parser.add_argument("--version", action="version", version="openassistant 0.1.26")
     sub = parser.add_subparsers(dest="command", required=True)
 
     p = sub.add_parser("status", help="Muestra el estado del daemon")

@@ -166,14 +166,31 @@ class PushToTalkBindsTests(unittest.TestCase):
     def test_render_binds_includes_press_and_release_for_ptt(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "openassistant.lua"
-            with patch("openassistant.cli.BINDS_PATH", path):
+            with (
+                patch("openassistant.cli.BINDS_PATH", path),
+                patch("openassistant.cli._binds_cli_command", return_value="$HOME/.local/bin/openassistant"),
+            ):
                 self.assertEqual(cmd_render_binds(argparse.Namespace()), 0)
             content = path.read_text()
-            self.assertIn('hl.bind("ALT + bar", hl.dsp.exec_cmd("openassistant ptt-start"))', content)
             self.assertIn(
-                'hl.bind("ALT + bar", hl.dsp.exec_cmd("openassistant ptt-stop"), { release = true })',
+                'hl.bind("ALT + bar", hl.dsp.exec_cmd("$HOME/.local/bin/openassistant ptt-start"))',
                 content,
             )
+            self.assertIn(
+                'hl.bind("ALT + bar", hl.dsp.exec_cmd("$HOME/.local/bin/openassistant ptt-stop"), { release = true })',
+                content,
+            )
+
+    def test_render_binds_uses_absolute_command_for_hyprland(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory) / "home"
+            local_bin = home / ".local" / "bin"
+            local_bin.mkdir(parents=True)
+            (local_bin / "openassistant").touch()
+            with patch("openassistant.cli.Path.home", return_value=home):
+                from openassistant.cli import _binds_cli_command
+
+                self.assertEqual(_binds_cli_command(), "$HOME/.local/bin/openassistant")
 
 
 if __name__ == "__main__":
