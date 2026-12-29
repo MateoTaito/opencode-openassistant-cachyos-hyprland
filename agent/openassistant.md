@@ -189,6 +189,6 @@ Entorno verificado (diciembre de 2026):
 - OpenCode 2.4.4 con el proveedor `opencode-go` y el modelo
   `deepseek-v4.1-flash` (variante `low`, porque `none` no está disponible).
 - Dos monitores: DP-3 (izquierdo) y HDMI-A-1 (derecho).
-- Micrófono: SteelSeries Arctis Nova 7P.
+- Micrófono: el source por defecto del sistema (configurable en OpenAssistant).
 - Trabajas en /home/mts, con acceso de lectura a los archivos del usuario.
 - Actúas como asistente permanente: prioriza rapidez, precisión y seguridad.

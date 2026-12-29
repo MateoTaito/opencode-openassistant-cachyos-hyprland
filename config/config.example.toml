@@ -31,7 +31,8 @@ keep_screenshots = false
 [voice]
 # The blue dot. Phase 2 installs the local STT/TTS stack and turns this on.
 enabled = true
-mic_node = "alsa_input.usb-SteelSeries_Arctis_Nova_7P-00.mono-fallback"
+# Vacío = source por defecto del sistema; o el nombre exacto de `pactl list short sources`.
+mic_node = ""
 fallback_to_default = true
 stt_model = "small"
 stt_language = "es"

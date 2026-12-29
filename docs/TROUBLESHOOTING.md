@@ -64,13 +64,16 @@ Debe existir `require("config.openassistant")` al final de `hyprland.lua`.
 ## El micrófono no captura
 
 ```bash
-pactl list short sources | grep -i arctis
-parec --device=alsa_input.usb-SteelSeries_Arctis_Nova_7P-00.mono-fallback \
-  --format=s16le --rate=16000 --channels=1 --latency-msec=30 >/dev/null
+pactl get-default-source
+pactl list short sources
+parec --format=s16le --rate=16000 --channels=1 --latency-msec=30 >/dev/null
 ```
 
-- Ajusta `mic_node` en la config si el nombre cambió.
-- `fallback_to_default = true` usa el source por defecto si el Arctis no está.
+- Con `mic_node = ""` se usa el source por defecto del sistema.
+- Si fijas `mic_node`, debe coincidir con el nombre exacto de
+  `pactl list short sources`.
+- `fallback_to_default = true` usa el source por defecto si el nodo configurado
+  no está.
 - Si el punto azul está apagado, pulsa `Alt+C`.
 - Revisa que `parec` esté corriendo: `pgrep -af parec`.
 

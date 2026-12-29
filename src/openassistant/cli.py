@@ -583,11 +583,20 @@ def cmd_doctor(_: argparse.Namespace) -> int:
         cfg = load_config()
         if shutil.which("pactl"):
             result = _run(["pactl", "list", "short", "sources"])
-            if cfg.voice.mic_node in result.stdout:
-                _check("Micrófono Arctis", True, cfg.voice.mic_node)
+            sources = result.stdout
+            if cfg.voice.mic_node:
+                if cfg.voice.mic_node in sources:
+                    _check("Micrófono configurado", True, cfg.voice.mic_node)
+                else:
+                    _check("Micrófono configurado", False, f"no aparece {cfg.voice.mic_node}", warn=True)
+                    warn()
             else:
-                _check("Micrófono Arctis", False, f"no aparece {cfg.voice.mic_node}", warn=True)
-                warn()
+                default = _run(["pactl", "get-default-source"]).stdout.strip()
+                if default and default in sources:
+                    _check("Micrófono por defecto", True, default)
+                else:
+                    _check("Micrófono por defecto", False, "no hay source por defecto", warn=True)
+                    warn()
     except Exception as exc:
         _check("Configuración válida", False, str(exc))
         fail()
@@ -598,7 +607,7 @@ def cmd_doctor(_: argparse.Namespace) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="openassistant", description="OpenAssistant para CachyOS + Hyprland")
-    parser.add_argument("--version", action="version", version="openassistant 0.1.24")
+    parser.add_argument("--version", action="version", version="openassistant 0.1.25")
     sub = parser.add_subparsers(dest="command", required=True)
 
     p = sub.add_parser("status", help="Muestra el estado del daemon")

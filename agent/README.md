@@ -20,7 +20,7 @@ Contiene:
   `~/.local/share/openassistant/scripts/` (sin secretos ni datos personales;
   los scripts de un solo uso van en `/tmp` y se borran).
 - El contexto del equipo: CachyOS, Hyprland 0.57 con Lua, Noctalia 5.6,
-  monitores y Arctis Nova 7P.
+  monitores y micrófono por defecto del sistema.
 - Las reglas de permisos V2:
   - `edit` en `ask`;
   - `shell` en `allow`, salvo `sudo`, `su`, `doas`, `pkexec` y `run0`, que están

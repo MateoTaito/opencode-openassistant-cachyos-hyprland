@@ -162,7 +162,7 @@ class VoiceEngine:
     async def transcribe_and_emit(self, pcm: bytes) -> None:
         await self._transcribe_and_emit(pcm)
 
-    async def _source_args(self) -> list[str]:
+    async def _source_args(self) -> tuple[list[str], str]:
         args = [
             "parec",
             "--format=s16le",
@@ -170,7 +170,8 @@ class VoiceEngine:
             "--channels=1",
             "--latency-msec=30",
         ]
-        node = self.cfg.voice.mic_node
+        node = self.cfg.voice.mic_node.strip()
+        source_label = "source por defecto"
         if node:
             try:
                 result = await asyncio.create_subprocess_exec(
@@ -187,17 +188,18 @@ class VoiceEngine:
                 exists = False
             if exists:
                 args += ["--device=" + node]
+                source_label = node
             elif self.cfg.voice.fallback_to_default:
                 LOG.warning("No está el micro %s; usando el source por defecto", node)
             else:
                 raise RuntimeError(f"no está el micro {node}")
-        return args
+        return args, source_label
 
     async def _start_capture(self) -> None:
         if self._capture is not None:
             return
         try:
-            args = await self._source_args()
+            args, source_label = await self._source_args()
             self._capture = await asyncio.create_subprocess_exec(
                 *args,
                 stdout=asyncio.subprocess.PIPE,
@@ -209,7 +211,7 @@ class VoiceEngine:
             return
         self._reset_vad()
         self._reader = asyncio.create_task(self._read_audio(), name="openassistant-mic")
-        LOG.info("Micrófono activo: %s", self.cfg.voice.mic_node)
+        LOG.info("Micrófono activo: %s", source_label)
 
     async def _stop_capture(self) -> None:
         capture, self._capture = self._capture, None

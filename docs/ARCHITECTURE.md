@@ -26,7 +26,7 @@ Alt+Z → panel Noctalia → POST /ask → cola del daemon
 ## Flujo de voz
 
 ```
-parec (Arctis) → VAD 30 ms → faster-whisper (es, int8)
+parec (micrófono configurado o por defecto) → VAD 30 ms → faster-whisper (es, int8)
               → POST /ask → OpenCode
               → Piper → pw-play (si Alt+V está en voz)
 ```
@@ -164,9 +164,9 @@ repetir la consulta.
 - `faster-whisper` modelo `small`, CPU, `int8`.
 - VAD por energía con umbral configurable (`vad_threshold`) y silencio de 700 ms.
 - Piper voz `es_ES-davefx-medium`; salida WAV temporal y `pw-play`.
-- El micrófono se fija por nombre de nodo PipeWire
-  (`alsa_input.usb-SteelSeries_Arctis_Nova_7P-00.mono-fallback`), con fallback
-  al source por defecto.
+- El micrófono usa el source por defecto de PipeWire (`voice.mic_node = ""`);
+  opcionalmente se fija un nodo concreto por nombre (el de
+  `pactl list short sources`), con fallback al source por defecto si no está.
 - **Push-to-talk (`voice.push_to_talk`)**: en reposo el micrófono está apagado
   (no hay `parec`). El bind de Hyprland `Alt+|` llama a `ptt-start` al pulsar y
   `ptt-stop` con `{ release = true }` al soltar. `VoiceEngine` acumula los frames

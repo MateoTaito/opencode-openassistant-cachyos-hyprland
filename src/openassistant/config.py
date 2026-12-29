@@ -73,7 +73,7 @@ class ScreenConfig:
 @dataclass(slots=True)
 class VoiceConfig:
     enabled: bool = False
-    mic_node: str = "alsa_input.usb-SteelSeries_Arctis_Nova_7P-00.mono-fallback"
+    mic_node: str = ""
     fallback_to_default: bool = True
     stt_model: str = "small"
     stt_language: str = "es"
@@ -176,7 +176,7 @@ DEFAULTS: dict[str, Any] = {
     },
     "voice": {
         "enabled": False,
-        "mic_node": "alsa_input.usb-SteelSeries_Arctis_Nova_7P-00.mono-fallback",
+        "mic_node": "",
         "fallback_to_default": True,
         "stt_model": "small",
         "stt_language": "es",
@@ -362,7 +362,8 @@ keep_screenshots = false
 [voice]
 # The blue dot. Phase 2 installs the local STT/TTS stack and turns this on.
 enabled = true
-mic_node = "alsa_input.usb-SteelSeries_Arctis_Nova_7P-00.mono-fallback"
+# Vacío = source por defecto del sistema; o el nombre exacto de `pactl list short sources`.
+mic_node = ""
 fallback_to_default = true
 stt_model = "small"
 stt_language = "es"

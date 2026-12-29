@@ -56,8 +56,8 @@ trabajo futuro con un detector dedicado.
 
 ## Recomendaciones
 
-- Usa el micrófono del Arctis, no un micrófono de ambiente, para reducir ruido y
-  activaciones accidentales.
+- Usa un micrófono de diadema o auricular, no un micrófono de ambiente, para
+  reducir ruido y activaciones accidentales.
 - Si hay TV o conversaciones de fondo, apaga el micrófono con `Alt+C`; una
   palabra clave fiable queda como trabajo futuro.
 - Revisa las solicitudes de permiso antes de aprobar `shell` o `edit`.

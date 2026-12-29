@@ -3,8 +3,8 @@
 Asistente permanente construido sobre **OpenCode** con el modelo
 `opencode-go/deepseek-v4.1-flash#low`. DeepSeek V4.1 Flash no ofrece la
 variante `none`; `low` es la más baja disponible. Ve tu pantalla bajo demanda,
-escucha por el micrófono del Arctis Nova 7P y responde con voz local (Whisper +
-Piper).
+escucha por el micrófono por defecto del sistema (o el nodo que indiques en
+`voice.mic_node`) y responde con voz local (Whisper + Piper).
 
 Probado en:
 
@@ -223,7 +223,8 @@ quality = 85
 
 [voice]
 enabled = true
-mic_node = "alsa_input.usb-SteelSeries_Arctis_Nova_7P-00.mono-fallback"
+# Vacío = source por defecto del sistema; o el nombre exacto de `pactl list short sources`.
+mic_node = ""
 fallback_to_default = true
 stt_model = "small"
 stt_language = "es"
