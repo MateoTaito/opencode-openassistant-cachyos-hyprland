@@ -28,6 +28,7 @@ local onModelVariantChosen
 local onToggleFavorite
 local onReloadModels
 local onAddProviders
+local render
 local answer_expanded = false
 local history_open = false
 local history_messages = nil
@@ -332,6 +333,7 @@ local function model_picker_view()
         tooltip = (collapsed and "Desplegar sección " or "Contraer sección ") .. group_label,
         onClick = function()
           model_collapsed[group_id] = not collapsed
+          dirty = true
           render()
         end,
       }))
@@ -474,7 +476,7 @@ local function close_history()
   history_request_id = history_request_id + 1
 end
 
-local function render()
+render = function()
   dirty = false
   local header = ui.column({ gap = 4 }, {
     ui.row({ align = "center", gap = 6 }, {
