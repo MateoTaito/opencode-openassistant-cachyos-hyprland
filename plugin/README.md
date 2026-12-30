@@ -9,8 +9,11 @@ Este plugin aporta la interfaz de OpenAssistant dentro de Noctalia:
 - `panel`: panel flotante arriba a la derecha para consultas de texto y
   permisos. Se abre con `Alt+Z` o con `noctalia msg panel-toggle
   mateotaito/openassistant:panel`. Junto a **OpenAssistant** muestra el modelo
-  actual; al pulsarlo consulta `/models` y abre un selector con los modelos
-  disponibles en su variante de menor razonamiento. Al elegir uno envía
+  actual; al pulsarlo consulta `/models` y abre un selector con una sección
+  **Favoritos** primero, luego **OpenCode GO**, **OpenAI** (y proveedores
+  extra), una estrella por modelo para marcar favoritos, un selector al lado
+  para elegir el nivel de esfuerzo y el botón **Agregar proveedores**, que abre
+  `opencode auth login` en una terminal. Al elegir un modelo envía
   `POST /model` y se reinicia la conversación. Incluye un interruptor **Modo
   pulsar para hablar (Alt + |)** que activa/desactiva `POST /toggle-ptt`; en
   modo PTT el micrófono solo captura mientras se mantiene pulsado `Alt+|`. El

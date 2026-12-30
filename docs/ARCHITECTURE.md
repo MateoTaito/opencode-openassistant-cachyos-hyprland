@@ -48,11 +48,15 @@ bucle de eco. Al terminar, vuelve a escuchar.
 - Se crea una sola sesión con título `OpenAssistant`, `agent: openassistant`,
   `directory: /home/mts`, el modelo de `[assistant] model` y `steps: 24`.
 - Al cambiar el modelo desde el panel se consulta `/api/model` de OpenCode, se
-  elige la variante de menor razonamiento disponible (`none`, `minimal`, `low`,
-  `medium`, `high`, `xhigh`, `max`), se actualiza `config.toml` y el agente
-  instalado, se recarga OpenCode y se recrea la sesión (se pierde el contexto).
-  El nombre visible se guarda en `state.model_name` y se propaga por SSE al
-  panel y a la barra.
+  usa el nivel de esfuerzo elegido para ese modelo (por defecto la variante de
+  menor razonamiento: `none`, `minimal`, `low`, `medium`, `high`, `xhigh`,
+  `max`), se actualiza `config.toml` y el agente instalado, se recarga OpenCode
+  y se recrea la sesión (se pierde el contexto). El selector agrupa primero
+  **Favoritos** (estrella persistente), luego **OpenCode GO**, **OpenAI** y
+  proveedores extra; oculta los modelos gratuitos de `opencode` y ofrece
+  **Agregar proveedores** al final. Los favoritos y esfuerzos por modelo se
+  guardan en `~/.local/state/openassistant/models.json`. El nombre visible se
+  guarda en `state.model_name` y se propaga por SSE al panel y a la barra.
 - El ID se guarda en `~/.local/state/openassistant/session.json`.
 - La sesión se archiva al crearla (`archived: true`) para que no aparezca en la
   lista normal de OpenCode; la API y los prompts siguen funcionando.
@@ -106,8 +110,11 @@ Endpoints:
 | GET | `/health` | Comprobación sin auth |
 | GET | `/state` | Estado actual (incluye `model`, `model_name`, `ptt_enabled` y `mic_enabled`) |
 | GET | `/hotkeys` | Atajos de `[hotkeys]` para el botón Macros |
-| GET | `/models` | Modelos activos con su variante mínima y el índice actual |
-| POST | `/model` | Cambiar modelo (`provider`, `id`); reinicia la sesión |
+| GET | `/models` | Modelos agrupados (Favoritos, OpenCode GO, OpenAI), variantes y preferencias |
+| POST | `/model` | Cambiar modelo (`provider`, `id`, `variant` opcional); reinicia la sesión |
+| POST | `/model/variant` | Guardar esfuerzo de un modelo o aplicarlo si es el actual |
+| POST | `/model/favorite` | Agregar o quitar un modelo de favoritos |
+| POST | `/providers/add` | Abrir `opencode auth login` en una terminal |
 | GET | `/history` | Últimos mensajes de usuario/asistente de la sesión actual |
 | GET | `/events` | SSE para el plugin |
 | POST | `/ask` | Encolar consulta |
@@ -129,12 +136,15 @@ del modelo; el panel renderiza respuestas, permisos y el selector de modelo. Al
 desplegar **Macros**, el panel hace una petición autenticada a `/hotkeys`; el
 daemon lee la configuración actual y devuelve los siete atajos con los valores
 predeterminados para los que no se hayan personalizado. Al desplegar el modelo,
-el panel consulta `/models` y, al elegir, llama a `/model`; el daemon rechaza el
-cambio mientras hay trabajo o un permiso pendiente. **Historial** consulta
-`/history`, que convierte los mensajes de OpenCode en una lista cronológica de
-usuario/asistente (sin razonamiento, herramientas ni contexto inyectado). **Ver
-más** expande `state.full_answer` localmente, sin llamar a `/explain` ni
-repetir la consulta.
+el panel consulta `/models` y muestra las secciones con favoritos, estrellas y
+selector de esfuerzo; al elegir llama a `/model` (o `/model/variant` si cambia
+el esfuerzo), y `/model/favorite` guarda los favoritos. El daemon rechaza el
+cambio mientras hay trabajo o un permiso pendiente. **Agregar proveedores** llama
+a `/providers/add`, que lanza `opencode auth login` en una terminal para
+configurar nuevas integraciones. **Historial** consulta `/history`, que convierte
+los mensajes de OpenCode en una lista cronológica de usuario/asistente (sin
+razonamiento, herramientas ni contexto inyectado). **Ver más** expande
+`state.full_answer` localmente, sin llamar a `/explain` ni repetir la consulta.
 
 ## Tareas largas, respuestas y scripts
 

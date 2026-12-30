@@ -26,8 +26,8 @@ Probado en:
 - **Alt+X** activa/desactiva la captura de pantalla.
 - **Alt+Z** abre un panel pequeño arriba a la derecha para consultas de texto.
   Junto a **OpenAssistant** se muestra el modelo actual; al pulsarlo se abre un
-  selector con los modelos disponibles de OpenCode, siempre en la variante de
-  menor razonamiento posible.
+  selector con favoritos (estrella), **OpenCode GO**, **OpenAI**, selector de
+  nivel de esfuerzo por modelo y **Agregar proveedores** al final.
 - **Alt+C** activa/desactiva el micrófono.
 - **Alt+V** desactiva las respuestas habladas; sigues pudiendo hablar y el
   asistente responde solo en el panel.
@@ -189,14 +189,18 @@ secretos ni datos personales. Es una carpeta persistente (0700); se conserva al
 desinstalar sin `--purge` y se borra con `--purge`. Los scripts de un solo uso
 van en `/tmp` y se eliminan al terminar.
 
-Para cambiar de modelo, pulsa el nombre del modelo junto a **OpenAssistant** y
-elige otro en la lista. El selector muestra todos los modelos activos de
-OpenCode usando la variante de menor razonamiento disponible (`none`, `minimal`,
-`low`, etc.; si un modelo no ofrece variantes se usa tal cual). Al cambiarlo se
-actualizan `[assistant] model` en tu configuración y el agente instalado, se
-recarga OpenCode y se crea una sesión nueva, por lo que se pierde el contexto de
-la conversación. No se puede cambiar mientras el asistente está trabajando o
-esperando un permiso.
+Para cambiar de modelo, pulsa el nombre del modelo junto a **OpenAssistant**. El
+selector muestra primero **Favoritos**, luego los modelos de **OpenCode GO** y
+**OpenAI** (y los proveedores extra que agregues), y al final **Agregar
+proveedores**, que abre `opencode auth login` en una terminal. Cada modelo tiene
+una estrella para marcarlo como favorito y un selector al lado para elegir su
+nivel de esfuerzo (`none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`;
+si un modelo no ofrece variantes se usa tal cual). Los favoritos y el esfuerzo
+elegido por modelo se guardan en `~/.local/state/openassistant/models.json`.
+Al cambiar de modelo se actualizan `[assistant] model` en tu configuración y el
+agente instalado, se recarga OpenCode y se crea una sesión nueva, por lo que se
+pierde el contexto de la conversación. No se puede cambiar mientras el
+asistente está trabajando o esperando un permiso.
 
 ## Configuración
 

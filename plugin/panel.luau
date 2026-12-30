@@ -14,11 +14,19 @@ local local_error = ""
 local macros = nil
 local model_picker_open = false
 local model_models = nil
+local model_groups = nil
 local model_current_index = 0
 local model_error = ""
 local model_loading = false
 local model_switching = false
 local model_request_id = 0
+local model_provider_opening = false
+local model_provider_notice = ""
+local onModelChosen
+local onModelVariantChosen
+local onToggleFavorite
+local onReloadModels
+local onAddProviders
 local answer_expanded = false
 local history_open = false
 local history_messages = nil
@@ -36,6 +44,18 @@ local macro_actions = {
   { key = "ptt", label = "Mantener pulsado para hablar (modo PTT)" },
 }
 local MAX_MODEL_LABEL_CHARS = 20
+local MAX_MODEL_ROW_CHARS = 30
+local VARIANT_LABELS = {
+  none = "Sin razonar",
+  minimal = "Mínimo",
+  low = "Bajo",
+  medium = "Medio",
+  high = "Alto",
+  xhigh = "Muy alto",
+  max = "Máximo",
+  thinking = "Pensar",
+  default = "Defecto",
+}
 
 local function trim(value)
   return (tostring(value or ""):gsub("^%s+", ""):gsub("%s+$", ""))
@@ -162,12 +182,86 @@ local function question_buttons()
   })
 end
 
-local function truncate_model_label(text)
-  if #text <= MAX_MODEL_LABEL_CHARS then
+local function truncate_text(text, limit)
+  if #text <= limit then
     return text
   end
-  local cut = text:sub(1, MAX_MODEL_LABEL_CHARS - 3):gsub("%s+$", "")
+  local cut = text:sub(1, limit - 3):gsub("%s+$", "")
   return cut .. "..."
+end
+
+local function truncate_model_label(text)
+  return truncate_text(text, MAX_MODEL_LABEL_CHARS)
+end
+
+local function variant_label(value)
+  return VARIANT_LABELS[tostring(value)] or tostring(value)
+end
+
+local function variant_index(variants, current)
+  for index, value in ipairs(variants) do
+    if value == current then
+      return index - 1
+    end
+  end
+  return 0
+end
+
+local function model_row(group_id, item)
+  local provider = tostring(item.provider or "")
+  local model_id = tostring(item.id or "")
+  local model_key = tostring(item.model_key or (provider .. "/" .. model_id))
+  local label = tostring(item.label or item.name or model_id or "?")
+  local is_current = item.current == true
+  local is_favorite = item.favorite == true
+  local variants = type(item.variants) == "table" and item.variants or {}
+  local options = {}
+  for _, value in ipairs(variants) do
+    table.insert(options, variant_label(value))
+  end
+  local prefix = tostring(group_id or "") .. ":" .. model_key .. ":"
+  return ui.row({ gap = 4, align = "center" }, {
+    ui.button({
+      key = prefix .. "select",
+      text = truncate_text(label, MAX_MODEL_ROW_CHARS),
+      fontSize = 12,
+      controlSize = "sm",
+      variant = is_current and "secondary" or "ghost",
+      contentAlign = "start",
+      selected = is_current,
+      enabled = not model_switching,
+      flexGrow = 1,
+      tooltip = (is_current and "Modelo actual: " or "Usar ") .. label
+        .. (is_current and "" or " (reinicia la conversación)"),
+      onClick = function()
+        onModelChosen(item)
+      end,
+    }),
+    ui.button({
+      key = prefix .. "star",
+      glyph = is_favorite and "star-filled" or "star",
+      glyphSize = 15,
+      controlSize = "sm",
+      variant = "ghost",
+      selected = is_favorite,
+      tooltip = is_favorite and "Quitar de favoritos" or "Agregar a favoritos",
+      onClick = function()
+        onToggleFavorite(item)
+      end,
+    }),
+    ui.select({
+      key = prefix .. "effort",
+      options = options,
+      selectedIndex = variant_index(variants, item.variant),
+      placeholder = #options == 0 and "Sin nivel" or "Esfuerzo",
+      controlSize = "sm",
+      width = 105,
+      enabled = #options > 0 and not model_switching,
+      onChange = function(index, _value)
+        onModelVariantChosen(item, tonumber(index))
+      end,
+    }),
+  })
 end
 
 local function model_label()
@@ -184,59 +278,102 @@ end
 
 local function model_picker_view()
   local children = {
-    ui.label({ text = "Elegir modelo", fontSize = 13, fontWeight = "semibold", color = "on_surface" }),
+    ui.row({ align = "center", gap = 6 }, {
+      ui.label({
+        text = "Elegir modelo",
+        fontSize = 13,
+        fontWeight = "semibold",
+        color = "on_surface",
+        flexGrow = 1,
+      }),
+      ui.button({
+        key = "model-reload",
+        glyph = "refresh",
+        glyphSize = 14,
+        controlSize = "sm",
+        variant = "ghost",
+        tooltip = "Recargar modelos y proveedores",
+        enabled = not model_loading and not model_switching,
+        onClick = function()
+          onReloadModels()
+        end,
+      }),
+    }),
     ui.label({
-      text = "Se usa la variante de menor razonamiento disponible. Al cambiar se reinicia la conversación.",
-      fontSize = 12,
+      text = "Favoritos primero, luego OpenCode GO y OpenAI. El selector junto a cada modelo cambia su nivel de esfuerzo.",
+      fontSize = 11,
       color = "on_surface_variant",
     }),
   }
   if model_error ~= "" then
     table.insert(children, ui.label({ text = model_error, fontSize = 12, color = "error" }))
   end
+  if model_switching then
+    table.insert(children, ui.label({ text = "Cambiando modelo…", fontSize = 12, color = "on_surface_variant" }))
+  end
   if model_loading then
     table.insert(children, ui.label({ text = "Cargando modelos…", fontSize = 12, color = "on_surface_variant" }))
-  elseif model_models then
-    local options = {}
-    for _, item in ipairs(model_models) do
-      table.insert(options, tostring(item.label or item.name or item.id or "?"))
-    end
-    local selected = model_current_index
-    if selected < 0 or selected >= #model_models then
-      selected = 0
-    end
-    table.insert(children, ui.select({
-      key = "model-select",
-      options = options,
-      selectedIndex = selected,
-      placeholder = #options == 0 and "Sin modelos disponibles" or "Selecciona un modelo",
-      enabled = not model_switching and #options > 0,
-      onChange = "onModelSelected",
-    }))
-    local chosen = model_models[selected + 1]
-    if chosen then
-      local detail = tostring(chosen.provider or "") .. "/" .. tostring(chosen.id or "")
-      if chosen.variant and chosen.variant ~= "" then
-        detail = detail .. "#" .. tostring(chosen.variant)
-      end
-      table.insert(children, ui.label({
-        text = "Usando: " .. detail,
+  elseif model_groups then
+    local rows = {}
+    for _, group in ipairs(model_groups) do
+      local group_id = tostring(group.id or "")
+      local group_label = tostring(group.label or group_id or "Modelos")
+      local group_models = type(group.models) == "table" and group.models or {}
+      table.insert(rows, ui.label({
+        text = group_label,
         fontSize = 11,
-        color = "on_surface_variant",
+        fontWeight = "semibold",
+        color = "primary",
       }))
+      if #group_models == 0 then
+        if group_id == "favorites" then
+          table.insert(rows, ui.label({
+            text = "Marca la estrella de un modelo para agregarlo aquí.",
+            fontSize = 11,
+            color = "on_surface_variant",
+          }))
+        end
+      else
+        for _, item in ipairs(group_models) do
+          table.insert(rows, model_row(group_id, item))
+        end
+      end
     end
-    if model_switching then
-      table.insert(children, ui.label({ text = "Cambiando modelo…", fontSize = 12, color = "on_surface_variant" }))
+    if #rows == 0 then
+      table.insert(rows, ui.label({ text = "Sin modelos disponibles.", fontSize = 12, color = "on_surface_variant" }))
     end
+    table.insert(children, ui.scroll({ key = "model-list", flexGrow = 1, gap = 4 }, rows))
   end
-  return ui.column({ gap = 6 }, children)
+  if model_provider_notice ~= "" then
+    table.insert(children, ui.label({
+      text = model_provider_notice,
+      fontSize = 11,
+      color = "on_surface_variant",
+    }))
+  end
+  table.insert(children, ui.button({
+    key = "model-add-provider",
+    text = model_provider_opening and "Abriendo terminal…" or "Agregar proveedores",
+    glyph = "plus",
+    fontSize = 12,
+    controlSize = "sm",
+    variant = "outline",
+    enabled = not model_provider_opening,
+    onClick = function()
+      onAddProviders()
+    end,
+  }))
+  return ui.column({ gap = 6, flexGrow = 1 }, children)
 end
 
 local function close_model_picker()
   model_picker_open = false
   model_models = nil
+  model_groups = nil
   model_error = ""
   model_loading = false
+  model_provider_opening = false
+  model_provider_notice = ""
   model_request_id = model_request_id + 1
 end
 
@@ -357,15 +494,15 @@ local function render()
     }
   end
 
-  local body = {
-    header,
-    ui.scroll({ flexGrow = 1, gap = 8 }, scroll_children),
-  }
+  local body = { header }
 
-  if macros then
-    table.insert(body, 2, macro_list())
-  elseif model_picker_open then
-    table.insert(body, 2, model_picker_view())
+  if model_picker_open then
+    table.insert(body, model_picker_view())
+  else
+    if macros then
+      table.insert(body, macro_list())
+    end
+    table.insert(body, ui.scroll({ flexGrow = 1, gap = 8 }, scroll_children))
   end
 
   local permission = permission_buttons()
@@ -375,7 +512,7 @@ local function render()
     local question = question_buttons()
     if question ~= nil then
       table.insert(body, question)
-    elseif state.truncated and not history_open then
+    elseif state.truncated and not history_open and not model_picker_open then
       table.insert(body, ui.row({ gap = 8, align = "center" }, {
         ui.label({
           text = answer_expanded and "Respuesta completa" or "Respuesta recortada",
@@ -391,47 +528,49 @@ local function render()
     end
   end
 
-  table.insert(body, ui.row({ gap = 8, align = "center" }, {
-    ui.label({
-      text = state.ptt_enabled and "Mantén Alt + | para hablar" or "Modo pulsar para hablar (Alt + |)",
-      fontSize = 12,
-      color = "on_surface_variant",
-      flexGrow = 1,
-    }),
-    ui.toggle({
-      key = "ptt-toggle",
-      checked = state.ptt_enabled == true,
-      onChange = "onTogglePtt",
-    }),
-    ui.button({
-      text = "Historial",
-      controlSize = "sm",
-      fontSize = 12,
-      selected = history_open,
-      tooltip = history_open and "Ocultar historial" or "Ver historial de la conversación actual",
-      onClick = "onToggleHistory",
-    }),
-  }))
+  if not model_picker_open then
+    table.insert(body, ui.row({ gap = 8, align = "center" }, {
+      ui.label({
+        text = state.ptt_enabled and "Mantén Alt + | para hablar" or "Modo pulsar para hablar (Alt + |)",
+        fontSize = 12,
+        color = "on_surface_variant",
+        flexGrow = 1,
+      }),
+      ui.toggle({
+        key = "ptt-toggle",
+        checked = state.ptt_enabled == true,
+        onChange = "onTogglePtt",
+      }),
+      ui.button({
+        text = "Historial",
+        controlSize = "sm",
+        fontSize = 12,
+        selected = history_open,
+        tooltip = history_open and "Ocultar historial" or "Ver historial de la conversación actual",
+        onClick = "onToggleHistory",
+      }),
+    }))
 
-  table.insert(body, ui.row({ gap = 8, align = "center" }, {
-    ui.input({
-      key = "query-" .. tostring(open_count) .. "-" .. tostring(input_generation),
-      value = draft,
-      placeholder = state.permission and "Responde el permiso arriba" or (state.question and "Responde sí o no" or "Pregunta rápida…"),
-      focus = true,
-      submitOnEnter = true,
-      onChange = "onQueryChange",
-      onSubmit = "onSubmit",
-      enabled = state.permission == nil,
-      flexGrow = 1,
-    }),
-    ui.button({ text = "Enviar", onClick = "onSend", enabled = state.permission == nil }),
-    ui.button({
-      text = "Macros",
-      tooltip = macros and "Ocultar atajos" or "Mostrar atajos",
-      onClick = "onToggleMacros",
-    }),
-  }))
+    table.insert(body, ui.row({ gap = 8, align = "center" }, {
+      ui.input({
+        key = "query-" .. tostring(open_count) .. "-" .. tostring(input_generation),
+        value = draft,
+        placeholder = state.permission and "Responde el permiso arriba" or (state.question and "Responde sí o no" or "Pregunta rápida…"),
+        focus = true,
+        submitOnEnter = true,
+        onChange = "onQueryChange",
+        onSubmit = "onSubmit",
+        enabled = state.permission == nil,
+        flexGrow = 1,
+      }),
+      ui.button({ text = "Enviar", onClick = "onSend", enabled = state.permission == nil }),
+      ui.button({
+        text = "Macros",
+        tooltip = macros and "Ocultar atajos" or "Mostrar atajos",
+        onClick = "onToggleMacros",
+      }),
+    }))
+  end
 
   panel.render(ui.column({ flexGrow = 1, gap = 10 }, body))
   last_signature = state_signature()
@@ -509,36 +648,58 @@ function onOpen(_context)
   render()
 end
 
-local function load_models()
+local function decode_response_body(res)
+  local body = res and res.ok and res.body
+  if type(body) == "string" and body ~= "" then
+    local ok, decoded = pcall(noctalia.json.decode, body)
+    if ok then
+      body = decoded
+    end
+  end
+  if type(body) == "table" then
+    return body.data or body
+  end
+  return nil
+end
+
+local function load_models(silent)
   model_request_id = model_request_id + 1
   local request_id = model_request_id
-  model_loading = true
+  if not silent then
+    model_loading = true
+  end
   model_error = ""
   local accepted = api.get("/models", function(res)
     if request_id ~= model_request_id or not panel_open or not model_picker_open then
       return
     end
     model_loading = false
-    local body = res and res.ok and res.body
-    if type(body) == "string" then
-      local ok, decoded = pcall(noctalia.json.decode, body)
-      body = ok and decoded
-    end
-    local data = type(body) == "table" and (body.data or body) or nil
-    if type(data) == "table" and type(data.models) == "table" then
-      model_models = data.models
-      model_current_index = tonumber(data.current_index) or -1
-      if type(data.model_name) == "string" and data.model_name ~= "" then
-        state.model_name = data.model_name
+    local data = decode_response_body(res)
+    if type(data) == "table" then
+      local groups = data.groups
+      if type(groups) ~= "table" and type(data.models) == "table" then
+        groups = { { id = "models", label = "Modelos", models = data.models } }
+      end
+      if type(groups) == "table" then
+        model_groups = groups
+        model_models = data.models
+        model_current_index = tonumber(data.current_index) or -1
+        if type(data.model_name) == "string" and data.model_name ~= "" then
+          state.model_name = data.model_name
+        end
+      else
+        model_error = api.error_text(res) or "No se pudieron cargar los modelos."
       end
     else
       model_error = api.error_text(res) or "No se pudieron cargar los modelos."
     end
     render()
   end)
-  if not accepted and model_loading and model_error == "" then
+  if not accepted then
     model_loading = false
-    model_error = "No se pudieron cargar los modelos."
+    if model_error == "" then
+      model_error = "No se pudieron cargar los modelos."
+    end
     render()
   end
 end
@@ -556,8 +717,11 @@ function onToggleModels()
   close_history()
   model_picker_open = true
   model_models = nil
+  model_groups = nil
   model_current_index = 0
   model_error = ""
+  model_provider_notice = ""
+  model_provider_opening = false
   model_loading = true
   render()
   load_models()
@@ -609,30 +773,140 @@ function onToggleHistory()
   load_history()
 end
 
-function onModelSelected(index, _text)
-  local selected = tonumber(index)
-  if not model_models or selected == nil then
+local function set_favorite_flag(key, favorite)
+  if not model_groups then
     return
   end
-  local choice = model_models[selected + 1]
-  if not choice or selected == model_current_index then
+  for _, group in ipairs(model_groups) do
+    local items = type(group.models) == "table" and group.models or {}
+    for _, model in ipairs(items) do
+      if model.model_key == key then
+        model.favorite = favorite
+      end
+    end
+  end
+end
+
+onModelChosen = function(item)
+  if model_switching or type(item) ~= "table" then
     return
   end
-  local previous = model_current_index
-  model_current_index = selected
+  local provider = tostring(item.provider or "")
+  local model_id = tostring(item.id or "")
+  if provider == "" or model_id == "" then
+    return
+  end
   model_switching = true
   model_error = ""
   render()
-  api.post("/model", { provider = choice.provider, id = choice.id }, function(res)
+  local payload = { provider = provider, id = model_id }
+  if type(item.variant) == "string" and item.variant ~= "" then
+    payload.variant = item.variant
+  end
+  api.post("/model", payload, function(res)
     model_switching = false
     if not res or not res.ok then
-      model_current_index = previous
       model_error = api.error_text(res) or "No se pudo cambiar el modelo."
       render()
       return
     end
     close_model_picker()
     refresh_state()
+    render()
+  end)
+end
+
+onModelVariantChosen = function(item, index)
+  if model_switching or type(item) ~= "table" then
+    return
+  end
+  local variants = type(item.variants) == "table" and item.variants or {}
+  local selected = tonumber(index)
+  local chosen = selected ~= nil and variants[selected + 1] or nil
+  if not chosen or chosen == item.variant then
+    return
+  end
+  local provider = tostring(item.provider or "")
+  local model_id = tostring(item.id or "")
+  if provider == "" or model_id == "" then
+    return
+  end
+  model_error = ""
+  local is_current = item.current == true
+  if is_current then
+    model_switching = true
+  end
+  render()
+  api.post("/model/variant", { provider = provider, id = model_id, variant = chosen }, function(res)
+    model_switching = false
+    if not res or not res.ok then
+      model_error = api.error_text(res) or "No se pudo cambiar el nivel de esfuerzo."
+      render()
+      return
+    end
+    local data = decode_response_body(res)
+    local applied = type(data) == "table" and data.applied == true
+    if applied then
+      close_model_picker()
+      refresh_state()
+      render()
+    else
+      load_models(true)
+      render()
+    end
+  end)
+end
+
+onToggleFavorite = function(item)
+  if type(item) ~= "table" then
+    return
+  end
+  local provider = tostring(item.provider or "")
+  local model_id = tostring(item.id or "")
+  if provider == "" or model_id == "" then
+    return
+  end
+  local key = tostring(item.model_key or (provider .. "/" .. model_id))
+  local was_favorite = item.favorite == true
+  local favorite = not was_favorite
+  set_favorite_flag(key, favorite)
+  model_error = ""
+  render()
+  api.post("/model/favorite", { provider = provider, id = model_id, favorite = favorite }, function(res)
+    if not res or not res.ok then
+      set_favorite_flag(key, was_favorite)
+      model_error = api.error_text(res) or "No se pudo actualizar favoritos."
+      render()
+      return
+    end
+    load_models(true)
+  end)
+end
+
+onReloadModels = function()
+  if model_loading or model_switching then
+    return
+  end
+  model_provider_notice = ""
+  load_models()
+  render()
+end
+
+onAddProviders = function()
+  if model_provider_opening then
+    return
+  end
+  model_provider_opening = true
+  model_provider_notice = ""
+  model_error = ""
+  render()
+  api.post("/providers/add", {}, function(res)
+    model_provider_opening = false
+    if not res or not res.ok then
+      model_error = api.error_text(res) or "No se pudo abrir la terminal para agregar proveedores."
+    else
+      model_provider_notice = "Se abrió una terminal con opencode auth login. Al terminar, pulsa recargar o vuelve a abrir el selector."
+    end
     render()
   end)
 end

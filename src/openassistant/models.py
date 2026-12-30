@@ -18,6 +18,15 @@ _VARIANT_ORDER = {
     "default": 8,
 }
 _PRICE_SUFFIX_RE = re.compile(r"\s*\[[^\]]*\]\s*$")
+_PROVIDER_ORDER = ("opencode-go", "openai")
+_PROVIDER_LABELS = {
+    "opencode-go": "OpenCode GO",
+    "openai": "OpenAI",
+    "opencode": "OpenCode",
+}
+# Los modelos gratuitos del proveedor "opencode" no se mezclan con los de pago
+# en el selector; siguen disponibles si se marcan como favoritos.
+_HIDDEN_PROVIDERS = frozenset({"opencode"})
 
 
 def humanize_model_id(model_id: str) -> str:
@@ -32,25 +41,35 @@ def clean_model_name(name: Any, model_id: str) -> str:
     return text or humanize_model_id(model_id)
 
 
-def lowest_variant(model: dict[str, Any]) -> str | None:
+def model_variants(model: dict[str, Any]) -> list[str]:
+    """Variantes del modelo ordenadas de menor a mayor nivel de esfuerzo."""
     variants = model.get("variants")
     if not isinstance(variants, list):
-        return None
+        return []
     ids: list[str] = []
     for item in variants:
         if isinstance(item, dict):
             value = item.get("id")
         else:
             value = item
-        if isinstance(value, str) and value:
+        if isinstance(value, str) and value and value not in ids:
             ids.append(value)
-    if not ids:
-        return None
-    _index, chosen = min(
-        enumerate(ids),
-        key=lambda pair: (_VARIANT_ORDER.get(pair[1], 100), pair[0]),
-    )
-    return chosen
+    return sorted(ids, key=lambda value: (_VARIANT_ORDER.get(value, 100), ids.index(value)))
+
+
+def lowest_variant(model: dict[str, Any]) -> str | None:
+    ids = model_variants(model)
+    return ids[0] if ids else None
+
+
+def model_key(provider: str, model_id: str) -> str:
+    return f"{provider}/{model_id}"
+
+
+def provider_label(provider: str) -> str:
+    if provider in _PROVIDER_LABELS:
+        return _PROVIDER_LABELS[provider]
+    return humanize_model_id(provider)
 
 
 def model_config_value(provider: str, model_id: str, variant: str | None) -> str:
@@ -83,13 +102,17 @@ def build_model_choices(payload: Any) -> list[dict[str, Any]]:
         model_type = item.get("type")
         if model_type is not None and model_type != "chat":
             continue
-        variant = lowest_variant(item)
+        variants = model_variants(item)
+        variant = variants[0] if variants else None
         name = clean_model_name(item.get("name"), model_id)
         choices.append(
             {
                 "provider": provider,
+                "provider_name": provider_label(provider),
                 "id": model_id,
+                "model_key": model_key(provider, model_id),
                 "variant": variant,
+                "variants": variants,
                 "key": model_config_value(provider, model_id, variant),
                 "name": name,
             }
@@ -104,6 +127,57 @@ def build_model_choices(payload: Any) -> list[dict[str, Any]]:
 
     choices.sort(key=lambda item: (item["label"].casefold(), item["provider"], item["id"]))
     return choices
+
+
+def build_model_groups(
+    choices: list[dict[str, Any]],
+    favorites: list[str] | None = None,
+    current_key: str = "",
+    hidden_providers: set[str] | frozenset[str] | None = None,
+) -> list[dict[str, Any]]:
+    """Agrupa los modelos para la UI: favoritos, OpenCode GO, OpenAI y extras."""
+    favorite_keys = list(favorites or [])
+    favorite_set = set(favorite_keys)
+    hidden = _HIDDEN_PROVIDERS if hidden_providers is None else set(hidden_providers)
+
+    decorated: list[dict[str, Any]] = []
+    for choice in choices:
+        item = dict(choice)
+        item["favorite"] = item["model_key"] in favorite_set
+        item["current"] = item["model_key"] == current_key
+        decorated.append(item)
+
+    by_key = {item["model_key"]: item for item in decorated}
+    groups: list[dict[str, Any]] = [
+        {
+            "id": "favorites",
+            "label": "Favoritos",
+            "models": [by_key[key] for key in favorite_keys if key in by_key],
+        }
+    ]
+
+    providers: list[str] = []
+    for provider in _PROVIDER_ORDER:
+        if any(item["provider"] == provider for item in decorated):
+            providers.append(provider)
+    extra_providers = sorted(
+        {
+            item["provider"]
+            for item in decorated
+            if item["provider"] not in _PROVIDER_ORDER and item["provider"] not in hidden
+        }
+    )
+    providers.extend(extra_providers)
+
+    for provider in providers:
+        groups.append(
+            {
+                "id": provider,
+                "label": provider_label(provider),
+                "models": [item for item in decorated if item["provider"] == provider],
+            }
+        )
+    return groups
 
 
 def find_model_index(choices: list[dict[str, Any]], provider: str, model_id: str) -> int:

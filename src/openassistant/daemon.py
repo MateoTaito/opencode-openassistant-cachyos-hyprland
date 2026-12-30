@@ -27,9 +27,17 @@ from .config import (
 )
 from .history import build_history
 from .memory import MemoryStore, extract_memories_from_messages, extract_paths_from_text, is_action_prompt
-from .models import build_model_choices, fallback_model_name, find_model_index
+from .model_prefs import ModelPreferences
+from .models import (
+    build_model_choices,
+    build_model_groups,
+    fallback_model_name,
+    find_model_index,
+    model_config_value,
+    model_key,
+)
 from .notes import NotesStore, Task
-from .opencode import OpenCodeClient, OpenCodeError
+from .opencode import OpenCodeClient, OpenCodeError, launch_provider_login
 from .screenshot import capture_screen, cleanup_screenshots, prompt_with_context
 from .state import EventBus, State
 from .voice import VoiceEngine, _strip_accents
@@ -202,8 +210,10 @@ def permission_question(data: dict[str, Any]) -> str:
 
 
 class Assistant:
-    def __init__(self, cfg: Config) -> None:
+    def __init__(self, cfg: Config, model_prefs: ModelPreferences | None = None) -> None:
         self.cfg = cfg
+        self.model_prefs = model_prefs or ModelPreferences()
+        self.model_prefs.load()
         self.state = State(
             screen_enabled=cfg.screen.enabled and cfg.screen.mode != "off",
             mic_enabled=False,
@@ -314,7 +324,25 @@ class Assistant:
     async def list_models(self) -> dict[str, Any]:
         raw = await self.client.models()
         choices = build_model_choices(raw)
-        provider, model_id, _variant = self.cfg.model
+        prefs = self.model_prefs
+        prefs.load()
+        provider, model_id, config_variant = self.cfg.model
+        current_key = model_key(provider, model_id)
+        for choice in choices:
+            variant = choice["variant"]
+            preferred = prefs.variant_for(choice["model_key"])
+            if preferred and preferred in choice["variants"]:
+                variant = preferred
+            if (
+                choice["model_key"] == current_key
+                and config_variant
+                and config_variant in choice["variants"]
+            ):
+                variant = config_variant
+            choice["variant"] = variant
+            choice["key"] = model_config_value(choice["provider"], choice["id"], variant)
+            choice["favorite"] = prefs.is_favorite(choice["model_key"])
+            choice["current"] = choice["model_key"] == current_key
         index = find_model_index(choices, provider, model_id)
         name = (
             choices[index]["label"]
@@ -326,8 +354,11 @@ class Assistant:
             self._publish_state()
         return {
             "models": choices,
+            "groups": build_model_groups(choices, prefs.favorites, current_key=current_key),
             "current_index": index,
             "model_name": name,
+            "favorites": list(prefs.favorites),
+            "variant_preferences": dict(prefs.variants),
         }
 
     @staticmethod
@@ -346,7 +377,9 @@ class Assistant:
         except Exception:
             LOG.exception("No se pudo actualizar el modelo del agente instalado")
 
-    async def select_model(self, provider: str, model_id: str) -> dict[str, Any]:
+    async def select_model(
+        self, provider: str, model_id: str, variant: str | None = None
+    ) -> dict[str, Any]:
         if (
             self.state.busy
             or self.state.working
@@ -361,7 +394,7 @@ class Assistant:
         except Exception as exc:
             raise RuntimeError(f"No se pudieron consultar los modelos: {exc}") from exc
         choices = build_model_choices(raw)
-        choice = next(
+        base = next(
             (
                 item
                 for item in choices
@@ -369,10 +402,31 @@ class Assistant:
             ),
             None,
         )
-        if choice is None:
+        if base is None:
             raise ValueError("El modelo seleccionado ya no está disponible.")
+        prefs = self.model_prefs
+        prefs.load()
+        variants = base["variants"]
+        requested = str(variant).strip() if variant is not None else ""
+        if requested:
+            if requested not in variants:
+                raise ValueError("La variante seleccionada no está disponible para este modelo.")
+            chosen_variant: str | None = requested
+        elif variants:
+            preferred = prefs.variant_for(base["model_key"])
+            chosen_variant = preferred if preferred in variants else base["variant"]
+        else:
+            chosen_variant = None
+        choice = dict(base)
+        choice["variant"] = chosen_variant
+        choice["key"] = model_config_value(provider, model_id, chosen_variant)
+        choice["favorite"] = prefs.is_favorite(base["model_key"])
+        choice["current"] = True
         new_value = choice["key"]
-        current_tuple = (choice["provider"], choice["id"], choice["variant"])
+        current_tuple = (provider, model_id, chosen_variant)
+        if chosen_variant:
+            prefs.set_variant(base["model_key"], chosen_variant)
+            prefs.save()
         if (
             new_value == self.cfg.assistant.model
             and (self.client.provider_id, self.client.model_id, self.client.variant) == current_tuple
@@ -396,6 +450,52 @@ class Assistant:
             self.state.answer = f"Modelo cambiado a {choice['label']}. Contexto reiniciado."
         self._publish_state()
         return choice
+
+    async def set_model_variant(
+        self, provider: str, model_id: str, variant: str
+    ) -> dict[str, Any]:
+        variant = str(variant or "").strip()
+        if not variant:
+            raise ValueError("variant is required")
+        current_provider, current_id, _ = self.cfg.model
+        if provider == current_provider and model_id == current_id:
+            choice = await self.select_model(provider, model_id, variant)
+            return {"applied": True, "model": choice}
+        try:
+            raw = await self.client.models()
+        except Exception as exc:
+            raise RuntimeError(f"No se pudieron consultar los modelos: {exc}") from exc
+        choices = build_model_choices(raw)
+        base = next(
+            (
+                item
+                for item in choices
+                if item["provider"] == provider and item["id"] == model_id
+            ),
+            None,
+        )
+        if base is None:
+            raise ValueError("El modelo seleccionado ya no está disponible.")
+        if variant not in base["variants"]:
+            raise ValueError("La variante seleccionada no está disponible para este modelo.")
+        prefs = self.model_prefs
+        prefs.load()
+        prefs.set_variant(base["model_key"], variant)
+        prefs.save()
+        return {
+            "applied": False,
+            "provider": provider,
+            "id": model_id,
+            "variant": variant,
+            "key": model_config_value(provider, model_id, variant),
+        }
+
+    def set_favorite(self, provider: str, model_id: str, favorite: bool) -> list[str]:
+        prefs = self.model_prefs
+        prefs.load()
+        prefs.set_favorite(model_key(provider, model_id), favorite)
+        prefs.save()
+        return list(prefs.favorites)
 
 
     async def start(self) -> None:
@@ -1233,10 +1333,14 @@ def make_app(assistant: Assistant, token: str) -> web.Application:
             raise web.HTTPBadRequest(text="invalid json")
         provider = str(body.get("provider") or "").strip()
         model_id = str(body.get("id") or "").strip()
+        variant = str(body.get("variant") or "").strip()
         if not provider or not model_id:
             raise web.HTTPBadRequest(text="provider and id are required")
         try:
-            choice = await assistant.select_model(provider, model_id)
+            if variant:
+                choice = await assistant.select_model(provider, model_id, variant)
+            else:
+                choice = await assistant.select_model(provider, model_id)
         except ValueError as exc:
             raise web.HTTPBadRequest(text=str(exc))
         except RuntimeError as exc:
@@ -1244,6 +1348,44 @@ def make_app(assistant: Assistant, token: str) -> web.Application:
         return web.json_response(
             {"ok": True, "model": choice, "session_id": assistant.client.session_id}
         )
+
+    async def set_model_variant(request: web.Request) -> web.Response:
+        try:
+            body = await request.json()
+        except Exception:
+            raise web.HTTPBadRequest(text="invalid json")
+        provider = str(body.get("provider") or "").strip()
+        model_id = str(body.get("id") or "").strip()
+        variant = str(body.get("variant") or "").strip()
+        if not provider or not model_id or not variant:
+            raise web.HTTPBadRequest(text="provider, id and variant are required")
+        try:
+            result = await assistant.set_model_variant(provider, model_id, variant)
+        except ValueError as exc:
+            raise web.HTTPBadRequest(text=str(exc))
+        except RuntimeError as exc:
+            raise web.HTTPConflict(text=str(exc))
+        return web.json_response({"ok": True, **result})
+
+    async def set_favorite(request: web.Request) -> web.Response:
+        try:
+            body = await request.json()
+        except Exception:
+            raise web.HTTPBadRequest(text="invalid json")
+        provider = str(body.get("provider") or "").strip()
+        model_id = str(body.get("id") or "").strip()
+        favorite = body.get("favorite")
+        if not provider or not model_id or not isinstance(favorite, bool):
+            raise web.HTTPBadRequest(text="provider, id and favorite are required")
+        favorites = assistant.set_favorite(provider, model_id, favorite)
+        return web.json_response({"ok": True, "favorites": favorites})
+
+    async def add_provider(_: web.Request) -> web.Response:
+        try:
+            await asyncio.to_thread(launch_provider_login)
+        except RuntimeError as exc:
+            raise web.HTTPServiceUnavailable(text=str(exc))
+        return web.json_response({"ok": True})
 
     async def events(request: web.Request) -> web.StreamResponse:
         response = web.StreamResponse(
@@ -1368,6 +1510,9 @@ def make_app(assistant: Assistant, token: str) -> web.Application:
     app.router.add_get("/models", models)
     app.router.add_get("/history", history)
     app.router.add_post("/model", select_model)
+    app.router.add_post("/model/variant", set_model_variant)
+    app.router.add_post("/model/favorite", set_favorite)
+    app.router.add_post("/providers/add", add_provider)
     app.router.add_get("/events", events)
     app.router.add_post("/ask", ask)
     app.router.add_post("/explain", explain)

@@ -5,6 +5,7 @@ import json
 import logging
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import time
@@ -17,6 +18,53 @@ from .config import STATE_DIR
 
 SERVICE_STATUS_RE = re.compile(r"https?://[^\s]+")
 LOG = logging.getLogger("openassistant.opencode")
+
+
+def _terminal_launcher() -> list[str] | None:
+    """Comando base de una terminal gráfica disponible, con su opción de ejecución."""
+    env_terminal = os.environ.get("TERMINAL", "").strip()
+    if env_terminal:
+        try:
+            parts = shlex.split(env_terminal)
+        except ValueError:
+            parts = []
+        if parts:
+            name = Path(parts[0]).name
+            if name == "wezterm":
+                return [*parts, "start", "--"]
+            if name == "gnome-terminal":
+                return [*parts, "--"]
+            return [*parts, "-e"]
+    for name in ("kitty", "foot", "alacritty", "konsole"):
+        path = shutil.which(name)
+        if path:
+            return [path, "-e"]
+    path = shutil.which("wezterm")
+    if path:
+        return [path, "start", "--"]
+    path = shutil.which("gnome-terminal")
+    if path:
+        return [path, "--"]
+    return None
+
+
+def launch_provider_login() -> None:
+    """Abre `opencode auth login` en una terminal para añadir proveedores."""
+    binary = OpenCodeClient._opencode_binary()
+    launcher = _terminal_launcher()
+    if launcher is None:
+        raise RuntimeError("No se encontró una terminal instalada para agregar proveedores.")
+    try:
+        subprocess.Popen(
+            [*launcher, binary, "auth", "login"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+            close_fds=True,
+        )
+    except OSError as exc:
+        raise RuntimeError(f"No se pudo abrir la terminal: {exc}") from exc
 
 
 class OpenCodeError(RuntimeError):

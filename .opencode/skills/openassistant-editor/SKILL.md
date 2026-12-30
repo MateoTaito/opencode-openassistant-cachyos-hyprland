@@ -129,12 +129,19 @@ Reglas:
   `openassistantd`.
 - `assistant.model` usa `proveedor/modelo#variante`. DeepSeek V4.1 Flash 1017
   solo ofrece `low`, `high` y `max`; **`none` no existe** para ese modelo.
-- El selector del panel (`Alt+Z`) lista los modelos activos de `/api/model` y
-  elige siempre la variante de menor razonamiento (`none`, `minimal`, `low`,
-  `medium`, `high`, `xhigh`, `max`; sin variante si el modelo no ofrece). Al
-  elegir actualiza `config.toml` y el agente instalado, recarga OpenCode y
+- El selector del panel (`Alt+Z`) agrupa los modelos de `/api/model`: primero
+  **Favoritos** (estrella persistente en
+  `~/.local/state/openassistant/models.json`), luego **OpenCode GO**, **OpenAI**
+  y proveedores extra; oculta los modelos gratuitos de `opencode` y termina con
+  **Agregar proveedores** (`POST /providers/add`, que abre
+  `opencode auth login` en una terminal). Cada modelo tiene un selector de
+  nivel de esfuerzo (`POST /model/variant`); al elegir modelo se usa el esfuerzo
+  guardado o, por defecto, la variante de menor razonamiento (`none`, `minimal`,
+  `low`, `medium`, `high`, `xhigh`, `max`; sin variante si no ofrece). Al
+  cambiar actualiza `config.toml` y el agente instalado, recarga OpenCode y
   reinicia la sesión; no está permitido mientras el asistente trabaja o espera
-  permiso.
+  permiso. Endpoints nuevos: `POST /model/variant`, `POST /model/favorite` y
+  `POST /providers/add`.
 - La barra muestra el nombre del modelo (`state.model_name`) junto a los dos
   círculos (pantalla/micrófono).
 - `hotkeys.interrupt` controla `Alt+N`; `reset` controla `Alt+B`; `voice`
@@ -151,8 +158,10 @@ Reglas:
 ### Cambiar modelo
 
 Desde el panel: `Alt+Z` → pulsa el nombre del modelo junto a **OpenAssistant**
-→ elige uno de la lista. El daemon consulta `/api/model`, aplica la variante de
-menor razonamiento de ese modelo, escribe `assistant.model` en
+→ elige uno de la lista (o ajusta su nivel de esfuerzo con el selector al lado)
+→ pulsa su nombre para aplicarlo. El daemon consulta `/api/model`, usa el
+esfuerzo guardado para ese modelo (o, por defecto, la variante de menor
+razonamiento), escribe `assistant.model` en
 `~/.config/openassistant/config.toml`, actualiza el agente instalado, ejecuta
 `opencode reload` y recrea la sesión (se pierde el contexto). Verifica:
 
@@ -433,8 +442,10 @@ Checklist manual:
       desinstalar sin `--purge`.
 - [ ] El nombre del modelo aparece junto a **OpenAssistant** y junto a los dos
       círculos de la barra.
-- [ ] El selector de modelo lista los modelos disponibles y cambia usando la
-      variante de menor razonamiento (reinicia la conversación).
+- [ ] El selector de modelo muestra Favoritos primero, luego OpenCode GO y
+      OpenAI, permite marcar estrellas y elegir el nivel de esfuerzo, y ofrece
+      Agregar proveedores al final; cambiar de modelo o esfuerzo reinicia la
+      conversación.
 - [ ] Al enviar un prompt aparecen spinner y micrófono pausado.
 - [ ] El spinner desaparece después del TTS.
 - [ ] El micrófono vuelve solo tras terminar.
