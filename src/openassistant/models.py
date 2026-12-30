@@ -86,6 +86,24 @@ def _raw_models(payload: Any) -> list[dict[str, Any]]:
     return [item for item in data if isinstance(item, dict)]
 
 
+def _is_free_model(item: dict[str, Any], provider: str, model_id: str) -> bool:
+    """Detecta modelos gratuitos por nombre, proveedor o costo cero."""
+    raw_name = str(item.get("name") or "").casefold()
+    if "[free]" in raw_name or provider == "opencode":
+        return True
+    costs = item.get("cost")
+    if isinstance(costs, list) and costs:
+        for cost in costs:
+            if not isinstance(cost, dict):
+                return False
+            for field in ("input", "output"):
+                value = cost.get(field)
+                if not isinstance(value, (int, float)) or value != 0:
+                    return False
+        return True
+    return False
+
+
 def build_model_choices(payload: Any) -> list[dict[str, Any]]:
     """Modelos activos con su variante de menor razonamiento, listos para la UI."""
     choices: list[dict[str, Any]] = []
@@ -115,6 +133,7 @@ def build_model_choices(payload: Any) -> list[dict[str, Any]]:
                 "variants": variants,
                 "key": model_config_value(provider, model_id, variant),
                 "name": name,
+                "free": _is_free_model(item, provider, model_id),
             }
         )
 
@@ -135,7 +154,7 @@ def build_model_groups(
     current_key: str = "",
     hidden_providers: set[str] | frozenset[str] | None = None,
 ) -> list[dict[str, Any]]:
-    """Agrupa los modelos para la UI: favoritos, OpenCode GO, OpenAI y extras."""
+    """Agrupa los modelos para la UI: gratuitos, favoritos, OpenCode GO, OpenAI y extras."""
     favorite_keys = list(favorites or [])
     favorite_set = set(favorite_keys)
     hidden = _HIDDEN_PROVIDERS if hidden_providers is None else set(hidden_providers)
@@ -145,25 +164,32 @@ def build_model_groups(
         item = dict(choice)
         item["favorite"] = item["model_key"] in favorite_set
         item["current"] = item["model_key"] == current_key
+        item["free"] = bool(item.get("free"))
         decorated.append(item)
 
     by_key = {item["model_key"]: item for item in decorated}
     groups: list[dict[str, Any]] = [
         {
+            "id": "free",
+            "label": "Modelos gratuitos",
+            "models": [item for item in decorated if item["free"]],
+        },
+        {
             "id": "favorites",
             "label": "Favoritos",
             "models": [by_key[key] for key in favorite_keys if key in by_key],
-        }
+        },
     ]
 
+    paid_models = [item for item in decorated if not item["free"]]
     providers: list[str] = []
     for provider in _PROVIDER_ORDER:
-        if any(item["provider"] == provider for item in decorated):
+        if any(item["provider"] == provider for item in paid_models):
             providers.append(provider)
     extra_providers = sorted(
         {
             item["provider"]
-            for item in decorated
+            for item in paid_models
             if item["provider"] not in _PROVIDER_ORDER and item["provider"] not in hidden
         }
     )
@@ -174,7 +200,7 @@ def build_model_groups(
             {
                 "id": provider,
                 "label": provider_label(provider),
-                "models": [item for item in decorated if item["provider"] == provider],
+                "models": [item for item in paid_models if item["provider"] == provider],
             }
         )
     return groups

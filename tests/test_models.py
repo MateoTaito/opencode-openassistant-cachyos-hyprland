@@ -101,23 +101,60 @@ class ModelChoiceTests(unittest.TestCase):
         model = {"variants": [{"id": "max"}, {"id": "low"}, {"id": "none"}, {"id": "high"}]}
         self.assertEqual(model_variants(model), ["none", "low", "high", "max"])
 
-    def test_build_groups_orders_favorites_opencode_go_openai_and_hides_opencode(self):
+    def test_build_groups_orders_free_favorites_opencode_go_openai_and_hides_opencode(self):
         choices = build_model_choices(SAMPLE_MODELS)
         groups = build_model_groups(
             choices,
             favorites=["opencode/big-pickle", "opencode-go/deepseek-v4.1-flash"],
             current_key="opencode-go/muse-ember-1.1",
         )
-        self.assertEqual([group["id"] for group in groups], ["favorites", "opencode-go", "openai"])
-        # opencode debe quedar oculto; el grupo opencode no debe existir.
-        self.assertEqual([group["label"] for group in groups], ["Favoritos", "OpenCode GO", "OpenAI"])
-        fav_keys = [item["model_key"] for item in groups[0]["models"]]
+        self.assertEqual(
+            [group["id"] for group in groups],
+            ["free", "favorites", "opencode-go", "openai"],
+        )
+        # opencode debe quedar oculto fuera de gratuitos; el grupo opencode no debe existir.
+        self.assertEqual(
+            [group["label"] for group in groups],
+            ["Modelos gratuitos", "Favoritos", "OpenCode GO", "OpenAI"],
+        )
+        free_keys = [item["model_key"] for item in groups[0]["models"]]
+        self.assertEqual(free_keys, ["opencode/big-pickle", "opencode/hy4-flash-free"])
+        self.assertTrue(all(item["free"] for item in groups[0]["models"]))
+        fav_keys = [item["model_key"] for item in groups[1]["models"]]
         self.assertEqual(fav_keys, ["opencode/big-pickle", "opencode-go/deepseek-v4.1-flash"])
-        self.assertTrue(groups[0]["models"][1]["favorite"])
-        go_models = {item["model_key"]: item for item in groups[1]["models"]}
+        self.assertTrue(groups[1]["models"][1]["favorite"])
+        go_models = {item["model_key"]: item for item in groups[2]["models"]}
         self.assertTrue(go_models["opencode-go/muse-ember-1.1"]["current"])
         self.assertTrue(go_models["opencode-go/deepseek-v4.1-flash"]["favorite"])
         self.assertNotIn("opencode/hy4-flash-free", go_models)
+
+    def test_build_groups_free_includes_all_free_providers_without_duplicates(self):
+        payload = [
+            {"providerID": "opencode", "id": "big-pickle", "name": "Big Pickle [free]", "enabled": True, "status": "active"},
+            {"providerID": "opencode-go", "id": "beam-contributor", "name": "Beam Contributor [free]", "enabled": True, "status": "active"},
+            {"providerID": "opencode-go", "id": "iceman-contributor-free", "name": "Iceman Contributor Free [free]", "enabled": True, "status": "active"},
+            {"providerID": "opencode-go", "id": "paid", "name": "Paid Model", "enabled": True, "status": "active"},
+            {"providerID": "custom", "id": "zero-cost", "name": "Zero Cost", "enabled": True, "status": "active", "cost": [{"input": 0, "output": 0}]},
+            {"providerID": "custom", "id": "paid-cost", "name": "Paid Cost", "enabled": True, "status": "active", "cost": [{"input": 1, "output": 2}]},
+        ]
+        groups = build_model_groups(build_model_choices(payload), favorites=[])
+        by_id = {group["id"]: group for group in groups}
+        self.assertEqual(
+            [group["id"] for group in groups],
+            ["free", "favorites", "opencode-go", "custom"],
+        )
+        self.assertEqual(
+            [item["model_key"] for item in by_id["free"]["models"]],
+            ["opencode-go/beam-contributor", "opencode/big-pickle", "opencode-go/iceman-contributor-free", "custom/zero-cost"],
+        )
+        self.assertEqual(
+            [item["model_key"] for item in by_id["opencode-go"]["models"]],
+            ["opencode-go/paid"],
+        )
+        self.assertEqual(
+            [item["model_key"] for item in by_id["custom"]["models"]],
+            ["custom/paid-cost"],
+        )
 
     def test_build_groups_extra_providers_after_openai(self):
         payload = [
@@ -127,7 +164,10 @@ class ModelChoiceTests(unittest.TestCase):
             {"providerID": "opencode", "id": "free", "name": "Free", "enabled": True, "status": "active"},
         ]
         groups = build_model_groups(build_model_choices(payload), favorites=[])
-        self.assertEqual([group["id"] for group in groups], ["favorites", "opencode-go", "openai", "anthropic"])
+        self.assertEqual(
+            [group["id"] for group in groups],
+            ["free", "favorites", "opencode-go", "openai", "anthropic"],
+        )
 
     def test_model_preferences_roundtrip(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -320,7 +360,10 @@ class AssistantModelTests(unittest.IsolatedAsyncioTestCase):
             assistant = Assistant(Config(), model_prefs=ModelPreferences(path))
             assistant.client.models = AsyncMock(return_value=SAMPLE_MODELS)  # type: ignore[method-assign]
             data = await assistant.list_models()
-            self.assertEqual([group["id"] for group in data["groups"]], ["favorites", "opencode-go", "openai"])
+            self.assertEqual(
+                [group["id"] for group in data["groups"]],
+                ["free", "favorites", "opencode-go", "openai"],
+            )
             self.assertEqual(data["favorites"], ["opencode-go/deepseek-v4.1-flash"])
             by_key = {item["model_key"]: item for item in data["models"]}
             self.assertEqual(by_key["opencode-go/muse-ember-1.1"]["variant"], "high")

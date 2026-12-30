@@ -300,7 +300,7 @@ local function model_picker_view()
       }),
     }),
     ui.label({
-      text = "Favoritos primero, luego OpenCode GO y OpenAI. El selector junto a cada modelo cambia su nivel de esfuerzo.",
+      text = "Modelos gratuitos primero, luego Favoritos, OpenCode GO y OpenAI. El selector junto a cada modelo cambia su nivel de esfuerzo.",
       fontSize = 11,
       color = "on_surface_variant",
     }),
@@ -326,7 +326,13 @@ local function model_picker_view()
         color = "primary",
       }))
       if #group_models == 0 then
-        if group_id == "favorites" then
+        if group_id == "free" then
+          table.insert(rows, ui.label({
+            text = "No hay modelos gratuitos disponibles.",
+            fontSize = 11,
+            color = "on_surface_variant",
+          }))
+        elseif group_id == "favorites" then
           table.insert(rows, ui.label({
             text = "Marca la estrella de un modelo para agregarlo aquí.",
             fontSize = 11,
