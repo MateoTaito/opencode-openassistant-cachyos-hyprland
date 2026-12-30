@@ -52,10 +52,11 @@ bucle de eco. Al terminar, vuelve a escuchar.
   menor razonamiento: `none`, `minimal`, `low`, `medium`, `high`, `xhigh`,
   `max`), se actualiza `config.toml` y el agente instalado, se recarga OpenCode
   y se recrea la sesión (se pierde el contexto). El selector agrupa primero
-  **Modelos gratuitos** (todos los modelos Free, detectados por nombre,
-  proveedor `opencode` o costo cero), luego **Favoritos** (estrella
-  persistente), **OpenCode GO**, **OpenAI** y proveedores extra; los gratuitos
-  no se repiten en sus proveedores y ofrece **Agregar proveedores** al final. Los favoritos y esfuerzos por modelo se
+  **Favoritos** (estrella persistente), luego **Modelos gratuitos** (todos los
+  modelos Free, detectados por nombre, proveedor `opencode` o costo cero),
+  **OpenCode GO**, **OpenAI** y proveedores extra; los gratuitos no se repiten
+  en sus proveedores, cada sección se puede desplegar o contraer y ofrece
+  **Agregar proveedores** al final. Los favoritos y esfuerzos por modelo se
   guardan en `~/.local/state/openassistant/models.json`. El nombre visible se
   guarda en `state.model_name` y se propaga por SSE al panel y a la barra.
 - El ID se guarda en `~/.local/state/openassistant/session.json`.
@@ -111,7 +112,7 @@ Endpoints:
 | GET | `/health` | Comprobación sin auth |
 | GET | `/state` | Estado actual (incluye `model`, `model_name`, `ptt_enabled` y `mic_enabled`) |
 | GET | `/hotkeys` | Atajos de `[hotkeys]` para el botón Macros |
-| GET | `/models` | Modelos agrupados (Modelos gratuitos, Favoritos, OpenCode GO, OpenAI), variantes y preferencias |
+| GET | `/models` | Modelos agrupados (Favoritos, Modelos gratuitos, OpenCode GO, OpenAI), variantes y preferencias |
 | POST | `/model` | Cambiar modelo (`provider`, `id`, `variant` opcional); reinicia la sesión |
 | POST | `/model/variant` | Guardar esfuerzo de un modelo o aplicarlo si es el actual |
 | POST | `/model/favorite` | Agregar o quitar un modelo de favoritos |

@@ -101,7 +101,7 @@ class ModelChoiceTests(unittest.TestCase):
         model = {"variants": [{"id": "max"}, {"id": "low"}, {"id": "none"}, {"id": "high"}]}
         self.assertEqual(model_variants(model), ["none", "low", "high", "max"])
 
-    def test_build_groups_orders_free_favorites_opencode_go_openai_and_hides_opencode(self):
+    def test_build_groups_orders_favorites_free_opencode_go_openai_and_hides_opencode(self):
         choices = build_model_choices(SAMPLE_MODELS)
         groups = build_model_groups(
             choices,
@@ -110,19 +110,19 @@ class ModelChoiceTests(unittest.TestCase):
         )
         self.assertEqual(
             [group["id"] for group in groups],
-            ["free", "favorites", "opencode-go", "openai"],
+            ["favorites", "free", "opencode-go", "openai"],
         )
         # opencode debe quedar oculto fuera de gratuitos; el grupo opencode no debe existir.
         self.assertEqual(
             [group["label"] for group in groups],
-            ["Modelos gratuitos", "Favoritos", "OpenCode GO", "OpenAI"],
+            ["Favoritos", "Modelos gratuitos", "OpenCode GO", "OpenAI"],
         )
-        free_keys = [item["model_key"] for item in groups[0]["models"]]
-        self.assertEqual(free_keys, ["opencode/big-pickle", "opencode/hy4-flash-free"])
-        self.assertTrue(all(item["free"] for item in groups[0]["models"]))
-        fav_keys = [item["model_key"] for item in groups[1]["models"]]
+        fav_keys = [item["model_key"] for item in groups[0]["models"]]
         self.assertEqual(fav_keys, ["opencode/big-pickle", "opencode-go/deepseek-v4.1-flash"])
-        self.assertTrue(groups[1]["models"][1]["favorite"])
+        self.assertTrue(groups[0]["models"][1]["favorite"])
+        free_keys = [item["model_key"] for item in groups[1]["models"]]
+        self.assertEqual(free_keys, ["opencode/big-pickle", "opencode/hy4-flash-free"])
+        self.assertTrue(all(item["free"] for item in groups[1]["models"]))
         go_models = {item["model_key"]: item for item in groups[2]["models"]}
         self.assertTrue(go_models["opencode-go/muse-ember-1.1"]["current"])
         self.assertTrue(go_models["opencode-go/deepseek-v4.1-flash"]["favorite"])
@@ -141,7 +141,7 @@ class ModelChoiceTests(unittest.TestCase):
         by_id = {group["id"]: group for group in groups}
         self.assertEqual(
             [group["id"] for group in groups],
-            ["free", "favorites", "opencode-go", "custom"],
+            ["favorites", "free", "opencode-go", "custom"],
         )
         self.assertEqual(
             [item["model_key"] for item in by_id["free"]["models"]],
@@ -166,7 +166,7 @@ class ModelChoiceTests(unittest.TestCase):
         groups = build_model_groups(build_model_choices(payload), favorites=[])
         self.assertEqual(
             [group["id"] for group in groups],
-            ["free", "favorites", "opencode-go", "openai", "anthropic"],
+            ["favorites", "free", "opencode-go", "openai", "anthropic"],
         )
 
     def test_model_preferences_roundtrip(self):
@@ -362,7 +362,7 @@ class AssistantModelTests(unittest.IsolatedAsyncioTestCase):
             data = await assistant.list_models()
             self.assertEqual(
                 [group["id"] for group in data["groups"]],
-                ["free", "favorites", "opencode-go", "openai"],
+                ["favorites", "free", "opencode-go", "openai"],
             )
             self.assertEqual(data["favorites"], ["opencode-go/deepseek-v4.1-flash"])
             by_key = {item["model_key"]: item for item in data["models"]}

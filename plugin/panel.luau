@@ -15,6 +15,7 @@ local macros = nil
 local model_picker_open = false
 local model_models = nil
 local model_groups = nil
+local model_collapsed = {}
 local model_current_index = 0
 local model_error = ""
 local model_loading = false
@@ -300,7 +301,7 @@ local function model_picker_view()
       }),
     }),
     ui.label({
-      text = "Modelos gratuitos primero, luego Favoritos, OpenCode GO y OpenAI. El selector junto a cada modelo cambia su nivel de esfuerzo.",
+      text = "Favoritos primero, luego Modelos gratuitos, OpenCode GO y OpenAI. Pulsa una sección para desplegarla o contraerla; el selector junto a cada modelo cambia su nivel de esfuerzo.",
       fontSize = 11,
       color = "on_surface_variant",
     }),
@@ -319,29 +320,40 @@ local function model_picker_view()
       local group_id = tostring(group.id or "")
       local group_label = tostring(group.label or group_id or "Modelos")
       local group_models = type(group.models) == "table" and group.models or {}
-      table.insert(rows, ui.label({
-        text = group_label,
+      local collapsed = model_collapsed[group_id] == true
+      table.insert(rows, ui.button({
+        key = "model-group-" .. group_id,
+        text = (collapsed and "▸ " or "▾ ") .. group_label,
         fontSize = 11,
-        fontWeight = "semibold",
-        color = "primary",
+        controlSize = "sm",
+        variant = "ghost",
+        contentAlign = "start",
+        flexGrow = 1,
+        tooltip = (collapsed and "Desplegar sección " or "Contraer sección ") .. group_label,
+        onClick = function()
+          model_collapsed[group_id] = not collapsed
+          render()
+        end,
       }))
-      if #group_models == 0 then
-        if group_id == "free" then
-          table.insert(rows, ui.label({
-            text = "No hay modelos gratuitos disponibles.",
-            fontSize = 11,
-            color = "on_surface_variant",
-          }))
-        elseif group_id == "favorites" then
-          table.insert(rows, ui.label({
-            text = "Marca la estrella de un modelo para agregarlo aquí.",
-            fontSize = 11,
-            color = "on_surface_variant",
-          }))
-        end
-      else
-        for _, item in ipairs(group_models) do
-          table.insert(rows, model_row(group_id, item))
+      if not collapsed then
+        if #group_models == 0 then
+          if group_id == "free" then
+            table.insert(rows, ui.label({
+              text = "No hay modelos gratuitos disponibles.",
+              fontSize = 11,
+              color = "on_surface_variant",
+            }))
+          elseif group_id == "favorites" then
+            table.insert(rows, ui.label({
+              text = "Marca la estrella de un modelo para agregarlo aquí.",
+              fontSize = 11,
+              color = "on_surface_variant",
+            }))
+          end
+        else
+          for _, item in ipairs(group_models) do
+            table.insert(rows, model_row(group_id, item))
+          end
         end
       end
     end

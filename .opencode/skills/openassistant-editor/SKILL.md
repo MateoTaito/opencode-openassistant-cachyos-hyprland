@@ -130,11 +130,12 @@ Reglas:
 - `assistant.model` usa `proveedor/modelo#variante`. DeepSeek V4.1 Flash 1017
   solo ofrece `low`, `high` y `max`; **`none` no existe** para ese modelo.
 - El selector del panel (`Alt+Z`) agrupa los modelos de `/api/model`: primero
-  **Modelos gratuitos** con todos los modelos Free (por nombre `[free]`,
-  proveedor `opencode` o costo cero), luego **Favoritos** (estrella persistente
-  en `~/.local/state/openassistant/models.json`), **OpenCode GO**, **OpenAI** y
-  proveedores extra; los gratuitos no se repiten en sus proveedores y termina
-  con **Agregar proveedores** (`POST /providers/add`, que abre
+  **Favoritos** (estrella persistente en
+  `~/.local/state/openassistant/models.json`), luego **Modelos gratuitos** con
+  todos los modelos Free (por nombre `[free]`, proveedor `opencode` o costo
+  cero), **OpenCode GO**, **OpenAI** y proveedores extra; los gratuitos no se
+  repiten en sus proveedores, cada sección se despliega o contrae pulsando su
+  encabezado y termina con **Agregar proveedores** (`POST /providers/add`, que abre
   `opencode auth login` en una terminal). Cada modelo tiene un selector de
   nivel de esfuerzo (`POST /model/variant`); al elegir modelo se usa el esfuerzo
   guardado o, por defecto, la variante de menor razonamiento (`none`, `minimal`,
@@ -443,10 +444,11 @@ Checklist manual:
       desinstalar sin `--purge`.
 - [ ] El nombre del modelo aparece junto a **OpenAssistant** y junto a los dos
       círculos de la barra.
-- [ ] El selector de modelo muestra Modelos gratuitos primero, luego
-      Favoritos, OpenCode GO y OpenAI, permite marcar estrellas y elegir el
-      nivel de esfuerzo, y ofrece Agregar proveedores al final; cambiar de
-      modelo o esfuerzo reinicia la conversación.
+- [ ] El selector de modelo muestra Favoritos primero, luego Modelos
+      gratuitos, OpenCode GO y OpenAI, permite desplegar/contraer cada
+      sección, marcar estrellas y elegir el nivel de esfuerzo, y ofrece Agregar
+      proveedores al final; cambiar de modelo o esfuerzo reinicia la
+      conversación.
 - [ ] Al enviar un prompt aparecen spinner y micrófono pausado.
 - [ ] El spinner desaparece después del TTS.
 - [ ] El micrófono vuelve solo tras terminar.

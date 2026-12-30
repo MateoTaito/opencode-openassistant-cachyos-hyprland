@@ -26,9 +26,9 @@ Probado en:
 - **Alt+X** activa/desactiva la captura de pantalla.
 - **Alt+Z** abre un panel pequeño arriba a la derecha para consultas de texto.
   Junto a **OpenAssistant** se muestra el modelo actual; al pulsarlo se abre un
-  selector con **Modelos gratuitos** primero, favoritos (estrella), **OpenCode
-  GO**, **OpenAI**, selector de nivel de esfuerzo por modelo y **Agregar
-  proveedores** al final.
+  selector con favoritos (estrella) primero, **Modelos gratuitos**, **OpenCode
+  GO**, **OpenAI**, secciones desplegables, selector de nivel de esfuerzo por
+  modelo y **Agregar proveedores** al final.
 - **Alt+C** activa/desactiva el micrófono.
 - **Alt+V** desactiva las respuestas habladas; sigues pudiendo hablar y el
   asistente responde solo en el panel.
@@ -191,10 +191,10 @@ desinstalar sin `--purge` y se borra con `--purge`. Los scripts de un solo uso
 van en `/tmp` y se eliminan al terminar.
 
 Para cambiar de modelo, pulsa el nombre del modelo junto a **OpenAssistant**. El
-selector muestra primero **Modelos gratuitos** con todos los modelos Free,
-luego **Favoritos**, **OpenCode GO** y **OpenAI** (y los proveedores extra que
+selector muestra primero **Favoritos**, luego **Modelos gratuitos** con todos
+los modelos Free, **OpenCode GO** y **OpenAI** (y los proveedores extra que
 agregues), y al final **Agregar proveedores**, que abre `opencode auth login` en
-una terminal. Cada modelo tiene
+una terminal. Pulsa el encabezado de una sección para desplegarla o contraerla. Cada modelo tiene
 una estrella para marcarlo como favorito y un selector al lado para elegir su
 nivel de esfuerzo (`none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`;
 si un modelo no ofrece variantes se usa tal cual). Los favoritos y el esfuerzo

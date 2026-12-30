@@ -154,7 +154,7 @@ def build_model_groups(
     current_key: str = "",
     hidden_providers: set[str] | frozenset[str] | None = None,
 ) -> list[dict[str, Any]]:
-    """Agrupa los modelos para la UI: gratuitos, favoritos, OpenCode GO, OpenAI y extras."""
+    """Agrupa los modelos para la UI: favoritos, gratuitos, OpenCode GO, OpenAI y extras."""
     favorite_keys = list(favorites or [])
     favorite_set = set(favorite_keys)
     hidden = _HIDDEN_PROVIDERS if hidden_providers is None else set(hidden_providers)
@@ -170,14 +170,14 @@ def build_model_groups(
     by_key = {item["model_key"]: item for item in decorated}
     groups: list[dict[str, Any]] = [
         {
-            "id": "free",
-            "label": "Modelos gratuitos",
-            "models": [item for item in decorated if item["free"]],
-        },
-        {
             "id": "favorites",
             "label": "Favoritos",
             "models": [by_key[key] for key in favorite_keys if key in by_key],
+        },
+        {
+            "id": "free",
+            "label": "Modelos gratuitos",
+            "models": [item for item in decorated if item["free"]],
         },
     ]
 
