@@ -30,6 +30,10 @@ Trabaja siempre desde `$REPO` y luego sincroniza.
 | `src/openassistant/models.py` | Modelos disponibles y elección de variante mínima |
 | `src/openassistant/history.py` | Limpieza y orden del historial de conversación |
 | `src/openassistant/daemon.py` | Estado, cola, micrófono, permisos, spinner, Alt+N |
+| `src/openassistant/turns.py` | Seguimiento de tareas, aclaraciones, atascos y reanudación |
+| `src/openassistant/memory.py` | SQLite, migración, filtrado y evidencia |
+| `src/openassistant/workflows.py` | Selección, versiones, validación y ejecución de procedimientos |
+| `src/openassistant/learning.py` | Entorno, modelos auxiliares, métricas y consolidación |
 | `src/openassistant/opencode.py` | Descubrimiento/arranque de OpenCode, sesión y SSE |
 | `src/openassistant/voice.py` | VAD, Whisper, Piper, pausa/reanudación del micrófono |
 | `src/openassistant/screenshot.py` | Captura con `grim` y contexto de ventana |
@@ -56,8 +60,11 @@ Instalación real:
 
 ## Reglas de oro
 
-1. Edita primero el **repo**; luego sincroniza la instalación.
-2. No dejes el repo y lo instalado con modelos, pasos o hotkeys distintos.
+1. Edita primero el **repo** para cambios generales; luego sincroniza la instalación.
+2. Mantén las personalizaciones exclusivamente en la instalación: nombres,
+   rutas personales, equipo, pantallas, modelo elegido, atajos particulares,
+   preferencias aprendidas y procedimientos privados. Respeta el estilo,
+   los límites y el resto de defaults públicos al cambiar datos locales.
 3. No edites `~/.config/openassistant/config.toml` sin actualizar también
    `config/config.example.toml` si el valor es un default del proyecto.
 4. No guardes tokens, contraseñas ni contenido de `service.json` en el repo.
@@ -66,8 +73,8 @@ Instalación real:
 7. Si cambias el prompt o permisos del agente, prueba una operación real de
    lectura, una edición y un comando bloqueado.
 8. No reinicies el equipo para probar cambios. Usa `systemctl --user restart`.
-9. Después de cada cambio, sincroniza la instalación real y refléjalo en el
-   remoto con commit, tag y release (ver sección Release).
+9. Para cambios generales sigue la sección Release. No publiques ajustes
+   locales ni diagnósticos privados. Conserva el historial Git.
 
 ## Flujo estándar de cambio
 
@@ -118,6 +125,7 @@ Defaults del repo: `src/openassistant/config.py` y `config/config.example.toml`.
 | `[screen]` | `enabled`, `mode`, `capture`, `quality` |
 | `[voice]` | `enabled`, `mic_node`, `stt_model`, `stt_language`, `tts_voice`, `vad_*`, `push_to_talk` |
 | `[memory]` | `enabled`, `auto_save`, `save_searches`, `max_entries`, `context_entries` |
+| `[learning]` | `mode`, `model`, `supervisor` |
 | `[hotkeys]` | `screen`, `panel`, `mic`, `voice`, `reset`, `interrupt` |
 | `[server]` | `host`, `port` |
 
@@ -218,8 +226,7 @@ proyecto, no solo del usuario.
 
 - El prompt del agente (`agent/openassistant.md`) define verificación tras cada
   input, límite de intentos, parada tras dos intentos sin progreso, prohibición
-  de `while True`, `nohup` y procesos sin supervisión, ejecución directa de
-  comandos no destructivos sin pedir permiso, y limpieza de temporales.
+  de `while True`, `nohup` y procesos sin supervisión, y limpieza de temporales.
 - `src/openassistant/daemon.py` sanea la respuesta final con
   `sanitize_final_text()`: corta razonamiento filtrado tras la última etiqueta
   de cierre (`</think>`, `</thinking>`, `</reasoning>`) y elimina avisos
@@ -243,8 +250,8 @@ proyecto, no solo del usuario.
 - El bind se genera con `openassistant render-binds`: `openassistant ptt-start`
   al pulsar y `openassistant ptt-stop` con `{ release = true }` al soltar.
   `ptt = "ALT+|"` se traduce al keysym de Hyprland `bar`.
-- En modo PTT `Alt+C` no activa el micrófono permanente y los permisos/preguntas
-  se responden manteniendo `Alt+|` mientras se dice “sí” o “no”.
+- En modo PTT `Alt+C` no activa el micrófono permanente. Con un atasco abierto
+  `Alt+|` dicta en el campo opcional. Solo los botones resuelven la pausa.
 
 ### Cambiar la voz o el micrófono
 
@@ -257,11 +264,7 @@ openassistant speak "Prueba de voz"
 ```
 
 El micrófono se pausa durante el trabajo y se reanuda al terminar. Los permisos
-pendientes reactivan el micrófono temporalmente para responder “sí” o “no”.
-
-Al pedir permiso de edición, la voz usa el nombre humano del archivo ("readme del
-proyecto 1"), nunca la ruta completa. El panel muestra la pregunta y la ruta como
-detalle. Los nombres sensibles (`.env`, `id_rsa`, secretos) quedan genéricos.
+se confirman exclusivamente en el panel y una vez por operación.
 
 ### Notas y tareas
 
@@ -279,7 +282,7 @@ openassistant notes path
 
 - `done` mueve a “Hechas”; `delete` borra.
 - Al primer prompt de cada sesión, el daemon pregunta por tareas con más de
-  `notes.stale_days` días (3 por defecto). La respuesta se da por voz o texto.
+  `notes.stale_days` días (3 por defecto). La respuesta se da en el panel.
 - No metas secretos en las notas.
 
 ### Libreta de ideas
@@ -300,11 +303,12 @@ openassistant ideas path
 
 ### Memoria y rutinas
 
-- Archivo: `~/.local/state/openassistant/memory.json` (0600).
-- El daemon inyecta memoria relevante en cada prompt.
-- Tras acciones guarda apps, rutas abiertas y búsquedas; también rutas que
-  aparecen en la respuesta final.
-- No guarda temporales, credenciales ni rutas sensibles.
+- Archivo: `~/.local/state/openassistant/knowledge.sqlite3` (0600). SQLite FTS5.
+  La migración conserva `memory.json`. Mantén los archivos fuera de Git.
+- `[learning] mode = "off" | "once" | "continuous"`. `model` y `supervisor`
+  independientes; vacío hereda el principal. La pausa por atasco solo consulta
+  al supervisor si lo pide el usuario. El histórico es un respaldo privado.
+- Lee `docs/LEARNING.md` para scripts, aprobaciones, métricas y ejemplos.
 - El agente puede usar:
 
 ```bash
@@ -318,6 +322,34 @@ openassistant memory clear --yes
 
 No borres la memoria al cambiar de modelo o hotkey; solo `Alt+B` borra contexto
 de conversación, no memoria.
+
+### Diagnóstico de aprendizaje y rendimiento
+
+1. Ejecuta `openassistant metrics --days 7` y `openassistant scripts list`.
+   Elige el intervalo pedido (1–90 días). Separa primary, learning y supervisor.
+   Para comparar intervalos anidados resta totales y pondera las medias por
+   sus tamaños de muestra (`first_token_samples`, `first_action_samples`,
+   `tasks` para duración). Si faltan datos, indícalo.
+2. Reporta periodo, número de tareas, distribución por resultado, latencia media
+   al primer token y a la primera acción, duración, generaciones, herramientas,
+   tokens, coste reportado y bloqueos. `direct` cuenta respuestas locales
+   tras la decisión del agente. Un coste cero puede indicar tarifa no informada.
+   Los tiempos de tarea incluyen esperas de intervención; los nulos son desconocidos.
+3. En `evidence` compara `retrieved`, `presented` y `used` por elemento y
+   contexto. Solo `used/success` demuestra uso con éxito. Desglosa `failed`,
+   `partial`, `corrected`, `unverified` y `cancelled`. Calcula éxito verificado
+   sobre usos y muestra los denominadores. Los IDs de memoria y clases de
+   ventana pueden ser privados: resume sin pegarlos en reportes públicos.
+4. Muchas presentaciones sin uso: ensaya consultas sintéticas en `workflows.select`
+   y revisa alias, intención, decaimiento y límite de contexto. Fallos agrupados:
+   revisa prerrequisitos de esa aplicación, evidencias y versión activa, sin
+   ejecutar a ciegas los scripts. Si hay regresión, reproduce primero en un HOME
+   temporal, agrega una prueba y compara con la versión previa. No apruebes ni
+   reanudes scripts por cuenta propia.
+5. Para comprobar ahorro compara peticiones equivalentes con y sin procedimiento,
+   con el mismo modelo y una sesión nueva de prueba. Distingue simulación y uso real.
+   Evita conclusiones sin datos suficientes. No envíes capturas, sesiones privadas,
+   prompts ni salidas de herramientas a un proveedor para diagnosticar por defecto.
 
 ### Estilo ejecutivo
 
@@ -333,18 +365,16 @@ de conversación, no memoria.
 2. Copia a `~/.config/opencode/agents/openassistant.md`.
 3. Ejecuta `openassistant render-agent` si cambiaste modelo o `steps`.
 4. Ejecuta `opencode reload`.
-5. `openassistant reset` para descartar el contexto viejo.
+5. Conserva la sesión del usuario. Usa una sesión temporal independiente en pruebas.
 6. Prueba:
    - una lectura permitida;
    - una edición que pida permiso;
    - `sudo` denegado;
    - una respuesta de máximo 2 líneas.
 
-Permisos actuales: `shell *` permitido salvo `sudo`, `su`, `doas`, `pkexec`,
-`run0`; los comandos no destructivos se ejecutan directamente (sin `ask`);
-`edit *` pregunta y el prompt pide confirmación para borrar, mover o
-sobrescribir; `webfetch`/`websearch` permitidos; `subagent` y `question`
-denegados.
+Permisos: denegar por defecto, `read` ordinario, `glob` y `websearch` directos.
+`shell`, `grep`, `edit` y `webfetch` requieren confirmación gráfica. Las reglas
+de elevación siguen en deny. Ninguna decisión destructiva se autoriza por voz.
 
 ### Editar el plugin Noctalia
 
@@ -415,8 +445,10 @@ spinner se queda fijo, revisa `openassistant status`, prueba `Alt+N` y
 
 ```bash
 cd "$REPO"
-uvx ruff check src tests --select F,E9
-.venv/bin/python -m unittest discover -s tests
+uvx ruff check src tests scripts --select F,E9
+.venv/bin/python scripts/check.py
+lua tests/panel.lua
+noctalia plugins lint plugin
 openassistant render-agent
 openassistant doctor
 openassistant status
@@ -466,7 +498,10 @@ Siempre que haya cambios en el repo (mantener el remoto al día):
 3. Commit, tag y release:
 
 ```bash
-git add -A
+git add -p
+# Añade archivos nuevos revisados por nombre. Revisa el índice antes de publicar.
+git diff --cached --stat
+python scripts/privacy.py
 git commit -m "vX.Y.Z: descripción"
 git tag -a vX.Y.Z -m "OpenAssistant vX.Y.Z"
 git push origin master

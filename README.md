@@ -10,13 +10,13 @@ Probado en:
 
 - CachyOS rolling
 - Hyprland 0.57.2 (configuración Lua)
-- Noctalia Shell 5.6.0
-- OpenCode 2.4.4
+- Noctalia Shell 5.8.0
+- OpenCode 2.7.0
 - Python 3.12 (gestionado con `uv`)
 
 ## Qué hace
 
-- Mantiene una **sesión oculta de OpenCode** en `/home/mts` con
+- Mantiene una **sesión oculta de OpenCode** en `~` con
   `deepseek-v4.1-flash#low`; no abre ninguna ventana. El servicio arranca
   OpenCode automáticamente al iniciar sesión (`opencode service start`).
 - Añade **dos círculos** en la barra de Noctalia, junto al grupo de rendimiento:
@@ -40,12 +40,12 @@ Probado en:
   teclas.
 - Mientras trabaja aparece un **spinner** junto a los puntos y el micrófono se
   pausa automáticamente para no capturar duplicados. Se reactiva al terminar.
-- Guarda memoria de apps abiertas, rutas de archivos/carpetas y búsquedas
-  reutilizables. Antes de buscar de nuevo, usa la memoria.
+- Busca recuerdos y procedimientos locales antes de consultar al modelo.
+  Usa **Aprendizaje** en Alt+Z para enseñar una tarea o aprender de forma continua.
+  [Guía de aprendizaje, scripts, atascos y métricas](docs/LEARNING.md).
 - Modo ejecutivo: para una orden responde solo el resultado, sin narración ni
   ofertas; cierra con **“Cambio.”**.
-- Al pedir permiso para editar, dice el nombre humano del archivo ("el archivo
-  readme del proyecto 1"), nunca la ruta completa.
+- Al pedir permiso para editar muestra el destino en el panel.
 - Con el micrófono activo, la voz se transcribe y se envía como prompt; la
   respuesta se muestra y se lee en voz alta (o solo en texto con `Alt+V`).
 - Adjunta una captura actual de la pantalla a cada consulta cuando el punto rojo
@@ -53,17 +53,11 @@ Probado en:
 - Respuestas de **máximo 2 líneas**. Si hace falta más, el modelo pregunta
   primero si quieres la explicación larga.
 - Si no sabe algo o necesita un dato actual, busca en internet directamente.
-- Antes de editar archivos o ejecutar acciones destructivas, OpenCode genera una
-  solicitud de permiso que aparece en el panel y se pregunta por voz (sin leer
-  rutas ni comandos completos). Los comandos no destructivos se ejecutan
-  directamente.
+- El panel requiere confirmación gráfica para editar o ejecutar acciones de riesgo.
 - En **tareas largas con varios inputs** verifica cada paso, tiene un límite de
   intentos y se detiene limpiamente si no progresa; no deja bucles ni procesos
   en segundo plano. Los scripts reutilizables se guardan en
   `~/.local/share/openassistant/scripts/`.
-- Solo `sudo`, `su`, `doas`, `pkexec` y `run0` están bloqueados. Los comandos
-  no destructivos se ejecutan directamente sin pedir confirmación; solo se pide
-  para acciones destructivas o ediciones.
 
 ## Atajos
 
@@ -177,8 +171,7 @@ Al activarlo:
   instrucción; si no hubo voz, no se envía nada;
 - el modo queda guardado en `[voice] push_to_talk` y se restaura al reiniciar;
 - mientras el modo está activo, `Alt+C` no activa el micrófono permanente;
-- para responder a un permiso o a una pregunta pendiente en modo PTT, mantén
-  pulsado **Alt+|** mientras dices “sí” o “no”.
+- en un atasco puedes dictar contexto con **Alt+|**. Decide con los botones.
 
 Al desactivar el interruptor se vuelve al micrófono siempre activo habitual.
 
@@ -189,15 +182,13 @@ Para tareas que necesitan varios inputs o pasos encadenados, el agente:
 - define objetivo, verificación y límite de intentos antes de empezar;
 - comprueba el estado después de cada input y se detiene si dos intentos
   seguidos no producen el cambio esperado;
-- ejecuta directamente los comandos no destructivos (descargas, dependencias
-  temporales, scripts, `uinput`/`evdev`) sin preguntar por cada paso;
+- puede ejecutar procedimientos validados con parámetros;
 - evita `while True`, reintentos ilimitados, `nohup`, `&` y procesos sin
   supervisión;
 - limpia scripts temporales, capturas, procesos y entornos de `/tmp` al
   terminar o al bloquearse;
 - no afirma que terminó algo sin verificar el resultado;
-- responde con un resumen limpio y honesto si agota los pasos, sin filtrar
-  razonamiento interno.
+- si se atasca, ofrece supervisor, cuatro intentos adicionales o detener.
 
 Los **scripts reutilizables a nivel general** (no los de una sola tarea) se
 guardan en `~/.local/share/openassistant/scripts/` con nombre claro y sin
@@ -297,17 +288,11 @@ hyprctl reload
 
 El agente `openassistant` usa el sistema de permisos de OpenCode V2:
 
-- Lectura de archivos y comandos de solo lectura habituales: permitidos.
-- Abrir apps instaladas con `openassistant-launch`: permitido.
-- Cualquier comando shell **no destructivo**: **permitido** y se ejecuta
-  directamente, salvo `sudo`, `su`, `doas`, `pkexec` y `run0`, que están
-  denegados.
-- Borrar, mover o sobrescribir archivos/carpetas: el agente pide confirmación.
-- Editar o escribir archivos con las herramientas de edición: **pregunta**.
-- `webfetch` y `websearch`: **permitido**; busca directamente cuando no sepa algo.
-
-La confirmación aparece en el panel y también se pregunta por voz si las
-respuestas habladas están activas (`Alt+V`). Responde “sí” o “no”.
+- Lectura ordinaria, glob, websearch y aperturas locales validadas: directas.
+- Shell general, edición, grep y webfetch: autorización individual. Se mantienen
+  las denegaciones de elevación de privilegios.
+- Los cierres y operaciones destructivas requieren confirmación en el panel.
+  Revisa el destino y el comando completo: un shell autorizado actúa como tu usuario.
 
 ## Privacidad
 
@@ -319,11 +304,11 @@ respuestas habladas están activas (`Alt+V`). Responde “sí” o “no”.
   automáticamente y se reactiva al terminar. `Alt+C` lo apaga y el punto azul
   desaparece. En modo PTT solo se captura mientras mantienes `Alt+|`.
 - El punto rojo indica que la captura está habilitada; `Alt+X` la apaga.
-- Whisper, TinyASR y Piper corren localmente. Solo el texto (y la captura, si está
-  activa) se envía a OpenCode.
-- La memoria se guarda en `~/.local/state/openassistant/memory.json` (0600) y
-  solo contiene referencias: apps, rutas y consultas. No guarda el contenido de
-  los archivos. Puedes borrarla con `openassistant memory clear --yes`.
+- Whisper, TinyASR y Piper corren localmente. OpenCode recibe la petición,
+  contexto seleccionado y la captura si está activa. [Detalles de privacidad](docs/PRIVACY.md).
+- `~/.local/state/openassistant/knowledge.sqlite3` (0600) contiene recuerdos,
+  métricas y anotaciones locales de la sesión. `openassistant memory clear --yes`
+  vacía los recuerdos. El respaldo anterior `memory.json` se conserva.
 - Las notas y tareas se guardan en `~/.local/state/openassistant/notas.md`
   (0600). Es un documento local, no se sube al repo.
 - La libreta de ideas se guarda en `~/.local/state/openassistant/libreta.md`
@@ -348,8 +333,8 @@ respuestas habladas están activas (`Alt+V`). Responde “sí” o “no”.
 - `openassistant memory add routine "abrir tesis" --label "Abrir carpeta y último PDF"` guarda una rutina.
 - `openassistant memory forget "algo"` y `openassistant memory clear --yes` limpian.
 
-La memoria automática solo se activa para prompts de acción y filtra temporales,
-credenciales y rutas sensibles. El usuario puede guardar o borrar manualmente.
+La consolidación automática viene apagada. El selector permite activarla para
+una tarea o de forma continua. `openassistant metrics --days 7` resume el uso.
 
 ## Notas y tareas
 

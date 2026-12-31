@@ -36,8 +36,9 @@ spinner junto a los puntos; se reactiva cuando termina la ejecución y el TTS.
 `Alt+N` interrumpe, detiene el TTS y limpia la cola. Si OpenCode no confirma la
 interrupción en 3 s, el daemon reinicia la sesión como último recurso.
 
-La transcripción se envía directamente al modelo mientras el micrófono esté
-activo. La palabra clave “oye opee” se probó y se retiró por baja precisión;
+La transcripción en reposo genera una petición. Durante un atasco, el
+dictado se añade al borrador y queda a la espera de la decisión gráfica.
+La palabra clave “oye opee” se probó y se retiró por baja precisión;
 queda como trabajo futuro con un detector dedicado.
 
 Mientras Piper habla, el daemon descarta frames del micrófono para evitar el
@@ -46,7 +47,7 @@ bucle de eco. Al terminar, vuelve a escuchar.
 ## Sesión de OpenCode
 
 - Se crea una sola sesión con título `OpenAssistant`, `agent: openassistant`,
-  `directory: /home/mts`, el modelo de `[assistant] model` y `steps: 24`.
+  `directory` configurado (por defecto `~`), el modelo de `[assistant] model` y `steps: 24`.
 - Al cambiar el modelo desde el panel se consulta `/api/model` de OpenCode, se
   usa el nivel de esfuerzo elegido para ese modelo (por defecto la variante de
   menor razonamiento: `none`, `minimal`, `low`, `medium`, `high`, `xhigh`,
@@ -72,25 +73,16 @@ bucle de eco. Al terminar, vuelve a escuchar.
 
 El agente declara una lista ordenada de reglas V2:
 
-- base: permitir, con `*.env` en `ask` (heredado de OpenCode);
+- base: denegar; permitir lectura ordinaria, glob y búsqueda web;
 - `edit *`: `ask`;
-- `shell *`: `allow`;
+- `shell *`, `grep` y `webfetch`: `ask`;
 - `sudo`, `su`, `doas`, `pkexec`, `run0`: `deny`;
-- comandos shell no destructivos (descargas, instalaciones temporales, `uinput`,
-  `evdev`, `nohup`, etc.): `allow` y el prompt pide ejecutarlos directamente;
-- `webfetch`/`websearch`: `allow`;
 - `subagent` y `question`: `deny` (las preguntas se hacen en texto plano).
 
 Cuando una regla da `ask`, OpenCode emite `permission.asked` por SSE. El daemon
-lo publica al panel, lo lee por voz y responde con:
-
-La pregunta de voz usa el nombre humano del archivo ("¿Puedo editar el archivo
-readme del proyecto 1?") y nunca lee la ruta completa; el panel conserva la ruta
-como detalle. Los nombres sensibles (`.env`, `id_rsa`, secretos) se mantienen
-genéricos.
+lo publica al panel con la operación y sus recursos y solo acepta:
 
 - `once` → permitir esta vez;
-- `always` → permitir y guardar el patrón propuesto;
 - `reject` → rechazar y detener la operación.
 
 ## Estado y bridge local
@@ -130,6 +122,9 @@ Endpoints:
 | POST | `/ptt-stop` | Cerrar micrófono al soltar y transcribir el audio |
 | POST | `/reset` | Nueva sesión sin contexto (Alt+B) |
 | POST | `/permission` | Resolver permiso |
+| POST | `/learning` | Cambiar `mode`, `model` o `supervisor` |
+| POST | `/stall` | `id`, `choice` y `context` opcional |
+| POST | `/stale` | Confirmar o rechazar la eliminación de tareas por `id` |
 | POST | `/speak` | Probar TTS |
 | POST | `/interrupt` | Interrumpir |
 
@@ -152,8 +147,7 @@ razonamiento, herramientas ni contexto inyectado). **Ver más** expande
 ## Tareas largas, respuestas y scripts
 
 - El prompt del agente exige definir objetivo, verificación y límite de
-  intentos; comprobar el estado tras cada input; ejecutar directamente los
-  comandos no destructivos sin pedir permiso; no usar `while True`, `nohup` ni
+  intentos; comprobar el estado tras cada input; no usar `while True`, `nohup` ni
   procesos sin supervisión; y detenerse tras dos intentos sin progreso limpiando
   temporales y procesos.
 - Al terminar el turno, el daemon pasa el texto por `sanitize_final_text()`:
@@ -179,9 +173,10 @@ conversación:
 - Transcripción limpia de usuario y asistente, sin contexto inyectado ni
   razonamiento.
 
-Las sesiones vacías no generan archivo. Si falla el archivado, el reinicio
-continúa y solo se registra un aviso en el log. `DELETE /api/session/{id}` se
-ejecuta después de archivar.
+Las sesiones vacías no generan archivo. El daemon sigue la paginación de
+OpenCode hasta terminar el respaldo. Si falla el archivado, el reinicio
+continúa y se conserva la sesión original en OpenCode. `DELETE /api/session/{id}`
+solo se ejecuta después de guardar el respaldo.
 
 ## Captura
 
@@ -221,15 +216,13 @@ ejecuta después de archivar.
 
 ## Memoria y rutinas
 
-La memoria vive en `~/.local/state/openassistant/memory.json` (0600). Guarda
-referencias, no contenido: `file`, `folder`, `app`, `search`, `web`, `routine`
-y `note`.
+El almacén `knowledge.sqlite3` usa FTS5, normalización, preferencias, alias y
+evidencia contextual con decaimiento. [Guía](LEARNING.md).
 
-- El daemon inyecta las 4 entradas más relevantes en cada prompt.
-- Tras un prompt de acción, extrae de los tool calls las apps lanzadas, rutas
-  abiertas y búsquedas web; también guarda rutas mencionadas en la respuesta.
-- Solo guarda rutas existentes y evita `/tmp`, `/proc`, credenciales y archivos
-  sensibles.
+- `turns.py` coordina una tarea; cada generación termina por SSE. El worker
+  resuelve procedimientos o espera al panel sin bloquear el lector SSE.
+- `workflows.py` valida y ejecuta operaciones declarativas. `learning.py`
+  separa las generaciones auxiliares del historial y guarda métricas.
 - El agente puede guardar o consultar manualmente con
   `openassistant memory add|find|list|forget|clear`.
 - El estado de memoria no se borra con `Alt+B`; se borra con
@@ -249,9 +242,7 @@ tarea guarda su fecha de registro.
 - `done` mueve la tarea a `Hechas`; `delete` la elimina.
 - Al primer prompt de cada sesión, el daemon revisa las tareas pendientes con
   más de `notes.stale_days` días (3 por defecto). Si hay alguna, retiene el
-  prompt, publica la pregunta en el panel, la lee por voz y espera un “sí” o
-  “no”. Después procesa el prompt retenido.
-- La pregunta se responde por voz o escribiendo “sí”/“no” en el panel.
+  prompt, publica la pregunta y espera la decisión gráfica antes de continuar.
 - `Alt+N` cancela la pregunta y descarta el prompt retenido.
 
 La libreta de ideas es un documento aparte:

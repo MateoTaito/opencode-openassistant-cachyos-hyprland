@@ -14,22 +14,16 @@ Contiene:
   voz.
 - Las reglas de **tareas largas con varios inputs**: verificar cada paso, límite
   de intentos, detenerse tras dos intentos sin progreso, evitar `while True`,
-  `nohup` y procesos sin supervisión, ejecutar directamente lo no destructivo y
-  limpiar temporales y procesos.
-- La carpeta de scripts reutilizables generales:
-  `~/.local/share/openassistant/scripts/` (sin secretos ni datos personales;
-  los scripts de un solo uso van en `/tmp` y se borran).
-- El contexto del equipo: CachyOS, Hyprland 0.57 con Lua, Noctalia 5.6,
-  monitores y micrófono por defecto del sistema.
-- Las reglas de permisos V2:
-  - `edit` en `ask`;
-  - `shell` en `allow`, salvo `sudo`, `su`, `doas`, `pkexec` y `run0`, que están
-    denegados;
-  - comandos no destructivos en `allow` sin preguntar; el prompt reserva la
-    confirmación para borrar, mover, sobrescribir o editar;
-  - `webfetch`/`websearch` en `allow`;
-  - `subagent` y `question` en `deny`.
+  `nohup` y procesos sin supervisión, y limpiar temporales y procesos.
+- El protocolo JSON de [procedimientos y bloqueos](../docs/LEARNING.md).
+  El daemon suministra el entorno detectado, recuerdos y scripts relevantes.
+  La plantilla pública debe funcionar sin información personal.
+- Las reglas de permisos: denegar por defecto, permitir `glob`, `websearch`
+  y lecturas ordinarias. `shell`, `grep`, `webfetch` y `edit` requieren una
+  decisión gráfica para esa operación. Se bloquean los comandos de elevación
+  indicados en el agente y la lectura de varios archivos de credenciales.
 
 Si cambias el modelo o los atajos, hazlo en
-`~/.config/openassistant/config.toml` y ejecuta `openassistant render-binds`.
+`~/.config/openassistant/config.toml` y ejecuta `openassistant render-agent`
+para el modelo o `openassistant render-binds` para los atajos.
 El agente se recarga con `opencode reload`.

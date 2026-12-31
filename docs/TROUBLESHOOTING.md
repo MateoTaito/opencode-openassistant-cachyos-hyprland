@@ -220,10 +220,9 @@ futuro.
 
 ## Los permisos no aparecen
 
-- El panel debe estar abierto para ver los botones; también se pregunta por voz.
-- Los comandos shell no destructivos se ejecutan directamente sin pedir permiso
-  (salvo `sudo`, `su`, `doas`, `pkexec` y `run0`, que están bloqueados); solo
-  las acciones destructivas y las ediciones deben confirmarse.
+- El panel se abre automáticamente. Si está oculto, pulsa Alt+Z.
+- El shell general requiere confirmación individual. Las operaciones de bajo
+  riesgo de los procedimientos aprobados se ejecutan directamente.
 - Las ediciones sí piden permiso; las búsquedas web se hacen directamente.
 - Si rechazas, la operación se cancela y se muestra “Permiso rechazado”.
 

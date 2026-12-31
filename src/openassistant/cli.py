@@ -20,6 +20,8 @@ from . import __version__
 from .config import CONFIG_PATH, RUNTIME_DIR, STT_BACKENDS, load_config
 from .ideas import IdeaStore
 from .memory import KINDS, MemoryStore
+from .learning import report
+from .workflows import Registry
 from .notes import AmbiguousTask, NotesStore, TaskNotFound
 from .stt import SpeechRecognizer
 
@@ -88,6 +90,8 @@ def cmd_ask(args: argparse.Namespace) -> int:
             started = True
         if started and state.get("answer") and not state.get("busy"):
             print(state["answer"])
+            return 0
+        if started and state.get("silent") and not state.get("busy"):
             return 0
         if started and state.get("error") and not state.get("busy"):
             print(state["error"], file=sys.stderr)
@@ -234,6 +238,27 @@ def update_agent_frontmatter(text: str, model: str, steps: int) -> str:
     return "".join(lines)
 
 
+def cmd_scripts(args: argparse.Namespace) -> int:
+    registry = Registry()
+    if args.action == "list":
+        print(json.dumps(dict(registry.inventory()), indent=2))
+    elif args.action == "propose":
+        print(json.dumps(registry.propose(json.loads(Path(args.path).read_text()))))
+    elif args.action == "approve":
+        registry.activate(args.name, args.version)
+    else:
+        registry.suspend(args.name)
+    return 0
+
+
+def cmd_metrics(args: argparse.Namespace) -> int:
+    print(json.dumps(report(MemoryStore(), args.days), indent=2, ensure_ascii=False))
+    return 0
+
+
+def cmd_learning(args: argparse.Namespace) -> int:
+    api("POST", "/learning", {"key": args.key, "value": args.value})
+    return 0
 
 
 def cmd_memory(args: argparse.Namespace) -> int:
@@ -253,7 +278,16 @@ def cmd_memory(args: argparse.Namespace) -> int:
                 print(f"{item.kind}\t{item.value}\t{item.label}")
         return 0
     if command == "add":
-        item = store.add(args.kind, args.value, label=args.label, source="manual")
+        metadata = {}
+        if args.script:
+            if args.kind not in {"preference", "alias"} or args.script not in Registry().available():
+                raise ValueError("Usa --script con una preferencia o alias y un procedimiento activo")
+            metadata["script"] = args.script
+            if args.kind == "preference" and args.value.casefold() in {"musica", "música"}:
+                metadata["intent"] = "music"
+        elif args.kind == "alias":
+            raise ValueError("Para guardar un alias, indica --script")
+        item = store.add(args.kind, args.value, label=args.label, source="manual", metadata=metadata)
         print(json.dumps(asdict(item), ensure_ascii=False))
         return 0
     if command == "list":
@@ -505,12 +539,18 @@ def cmd_doctor(_: argparse.Namespace) -> int:
     if AGENT_PATH.exists():
         agent = AGENT_PATH.read_text(errors="replace")
         _check("Agente OpenCode", True, str(AGENT_PATH))
-        if "deepseek-v4.1-flash" not in agent:
-            _check("Modelo del agente", False, "no menciona deepseek-v4.1-flash", warn=True)
-            warn()
         step_match = re.search(r"(?m)^steps:\s*(\d+)\s*$", agent)
         try:
-            expected_steps = load_config().assistant.steps
+            expected = load_config().assistant
+            expected_steps = expected.steps
+            if f"model: {expected.model}" not in agent.splitlines():
+                _check(
+                    "Modelo del agente",
+                    False,
+                    "difiere de la configuración; ejecuta openassistant render-agent",
+                    warn=True,
+                )
+                warn()
         except Exception:
             expected_steps = None
         if step_match and expected_steps is not None and int(step_match.group(1)) != expected_steps:
@@ -689,6 +729,23 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--backend", choices=STT_BACKENDS, help="Prueba este motor sin cambiar la preferencia")
     p.set_defaults(func=cmd_setup_voice)
 
+    p = sub.add_parser("metrics", help="Informe local por modelo y procedimiento")
+    p.add_argument("--days", type=int, default=7)
+    p.set_defaults(func=cmd_metrics)
+    p = sub.add_parser("learning", help="Cambiar modo o modelos auxiliares")
+    p.add_argument("key", choices=["mode", "model", "supervisor"])
+    p.add_argument("value")
+    p.set_defaults(func=cmd_learning)
+    p = sub.add_parser("scripts", help="Revisar y activar procedimientos privados")
+    actions = p.add_subparsers(dest="action", required=True)
+    actions.add_parser("list")
+    actions.add_parser("propose").add_argument("path")
+    m = actions.add_parser("approve")
+    m.add_argument("name")
+    m.add_argument("version", type=int)
+    actions.add_parser("suspend").add_argument("name")
+    p.set_defaults(func=cmd_scripts)
+
     p = sub.add_parser("memory", help="Gestiona la memoria de acciones y rutas")
     memory_sub = p.add_subparsers(dest="memory_command", required=True)
     m = memory_sub.add_parser("find", help="Busca en la memoria")
@@ -699,6 +756,7 @@ def build_parser() -> argparse.ArgumentParser:
     m = memory_sub.add_parser("add", help="Guarda una entrada")
     m.add_argument("kind", choices=sorted(KINDS))
     m.add_argument("value")
+    m.add_argument("--script", help="Vincula un alias o una preferencia al ID de un procedimiento")
     m.add_argument("--label", default="")
     m = memory_sub.add_parser("list", help="Lista la memoria")
     m.add_argument("--kind", choices=sorted(KINDS), default=None)

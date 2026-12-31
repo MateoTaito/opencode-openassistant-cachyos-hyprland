@@ -91,9 +91,17 @@ def cleanup_screenshots(cfg: Config, keep: Path | None = None) -> None:
             pass
 
 
-def prompt_with_context(text: str, screenshot: Path | None, cfg: Config, extra_context: str = "") -> str:
+def prompt_with_context(
+    text: str,
+    screenshot: Path | None,
+    cfg: Config,
+    extra_context: str = "",
+    *,
+    window: str | None = None,
+) -> str:
     lines: list[str] = []
-    window = active_window_context()
+    if window is None:
+        window = active_window_context()
     if window:
         lines.append(window)
     if screenshot is not None:

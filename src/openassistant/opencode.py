@@ -11,6 +11,7 @@ import subprocess
 import time
 from pathlib import Path
 from typing import Any, AsyncIterator, Awaitable, Callable
+from urllib.parse import quote
 
 import aiohttp
 
@@ -231,6 +232,17 @@ class OpenCodeClient:
             except ValueError:
                 return text
 
+    async def retire(self, session_id: str, reason: str) -> None:
+        """Leave the original archived in OpenCode if a local backup is unavailable."""
+        if not self._on_session_reset:
+            return
+        try:
+            backup = await self._on_session_reset(session_id, reason)
+            if backup is not None:
+                await self.request("DELETE", f"/api/session/{session_id}", timeout=20)
+        except Exception:
+            LOG.warning("Se conserva la sesión anterior en OpenCode", exc_info=True)
+
     async def ensure_session(self) -> str:
         if self.session_id:
             try:
@@ -253,15 +265,7 @@ class OpenCodeClient:
                     )
                     old_session = self.session_id
                     self.session_id = ""
-                    if self._on_session_reset is not None:
-                        try:
-                            await self._on_session_reset(old_session, "Cambio de modelo")
-                        except Exception:
-                            LOG.exception("No se pudo archivar la sesión anterior")
-                    try:
-                        await self.request("DELETE", f"/api/session/{old_session}", timeout=20)
-                    except Exception:
-                        pass
+                    await self.retire(old_session, "Cambio de modelo")
                 else:
                     try:
                         await self.request("PATCH", f"/api/session/{self.session_id}", {"archived": True}, timeout=15)
@@ -304,16 +308,64 @@ class OpenCodeClient:
             body["files"] = files
         return await self.request("POST", f"/api/session/{self.session_id}/prompt", body, timeout=30)
 
-    async def session_messages(self, session_id: str, limit: int = 20) -> list[dict[str, Any]]:
+    async def advise(self, role: str, model: str, prompt: str) -> dict[str, Any]:
+        """One transient generation, no tools, parent, screenshots or previous turns."""
+        name, _, variant = model.partition("#")
+        provider, ident = name.split("/", 1)
+        ref = {"providerID": provider, "id": ident}
+        if variant:
+            ref["variant"] = variant
+        created = await self.request(
+            "POST",
+            "/api/session",
+            {
+                "title": f"OpenAssistant · {role}",
+                "model": ref,
+                "location": {"directory": str(self.workdir)},
+                "permissions": [{"action": "*", "resource": "*", "effect": "deny"}],
+                "metadata": {"openassistant_role": role},
+            },
+        )
+        sid = created["data"]["id"]
+        if not sid.startswith("ses_") or sid == self.session_id:
+            raise ValueError("Sesión auxiliar inválida")
+        try:
+            await self.request("PATCH", f"/api/session/{sid}", {"archived": True})
+            response = await self.request(
+                "POST", f"/api/session/{sid}/generate", {"prompt": prompt}, timeout=90
+            )
+            return response["data"]
+        finally:
+            try:
+                await self.request("DELETE", f"/api/session/{sid}", timeout=10)
+            except Exception:
+                LOG.warning("No se pudo limpiar una sesión auxiliar")
+
+    async def session_messages(self, session_id: str, limit: int | None = 20) -> list[dict[str, Any]]:
         if not session_id:
             return []
-        response = await self.request(
-            "GET",
-            f"/api/session/{session_id}/message?order=desc&limit={limit}",
-            timeout=20,
-        )
-        data = response.get("data", response) if isinstance(response, dict) else response
-        return data if isinstance(data, list) else []
+        messages = []
+        seen = set()
+        query = "order=desc"
+        while True:
+            response = await self.request(
+                "GET", f"/api/session/{session_id}/message?{query}&limit={limit or 100}", timeout=20
+            )
+            data = response.get("data") if isinstance(response, dict) else response
+            if not isinstance(data, list):
+                raise ValueError("Página de conversación inválida")
+            messages.extend(data)
+            if limit is not None or not data:
+                return messages
+            if not isinstance(response, dict) or "cursor" not in response:
+                raise ValueError("No se puede verificar la paginación de la conversación")
+            cursor = response["cursor"].get("next")
+            if not cursor:
+                return messages
+            if cursor in seen:
+                raise ValueError("Cursor de conversación repetido")
+            seen.add(cursor)
+            query = "cursor=" + quote(cursor, safe="")
 
     async def messages(self, limit: int = 20) -> list[dict[str, Any]]:
         return await self.session_messages(self.session_id, limit=limit)
@@ -338,8 +390,8 @@ class OpenCodeClient:
         return ""
 
     async def permission_reply(self, request_id: str, decision: str) -> None:
-        if decision not in {"once", "always", "reject"}:
-            raise ValueError("decision must be once, always or reject")
+        if decision not in {"once", "reject"}:
+            raise ValueError("decision must be once or reject")
         await self.request(
             "POST",
             f"/api/session/{self.session_id}/permission/{request_id}/reply",

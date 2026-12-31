@@ -35,6 +35,13 @@ local history_messages = nil
 local history_error = ""
 local history_loading = false
 local history_request_id = 0
+local role = "primary"
+local stall_id = ""
+local stall_text = ""
+local dictated = ""
+local stall_sending = false
+local stall_generation = 0
+local modes = { "off", "once", "continuous" }
 
 local macro_actions = {
   { key = "screen", label = "Activar o desactivar la captura de pantalla" },
@@ -84,6 +91,14 @@ local function state_signature()
     tostring(state.stt_error),
     tostring(state.model or ""),
     tostring(state.model_name or ""),
+    tostring(state.learning_mode),
+    tostring(state.learning_active),
+    tostring(state.learning_model),
+    tostring(state.learning_error),
+    tostring(state.supervisor_model),
+    tostring(state.stall and state.stall.id or ""),
+    tostring(stall_generation),
+    tostring(state.silent),
     tostring(permission and (permission.id or true) or false),
     tostring(question and (question.kind or true) or false),
     tostring(question and question.text or ""),
@@ -110,6 +125,9 @@ local function status_text()
   if state.permission then
     return "Permiso pendiente" .. voice_mode()
   end
+  if state.stall then
+    return "Atasco · esperando tu decisión"
+  end
   if state.question then
     return "Pregunta pendiente" .. voice_mode()
   end
@@ -126,7 +144,7 @@ local function status_text()
 end
 
 local function answer_text()
-  if local_error ~= "" then
+  if local_error ~= "" and not state.permission and not state.question then
     return local_error
   end
   if state.permission then
@@ -147,7 +165,7 @@ local function answer_text()
     return "Permiso para " .. action .. ":\n" .. detail
   end
   if state.question then
-    return tostring(state.question.text or "Responde sí o no.")
+    return tostring(state.question.text or "Elige una opción.") .. "\n" .. table.concat(state.question.tasks or {}, "\n")
   end
   if state.busy and state.streaming and state.streaming ~= "" then
     return state.streaming
@@ -172,8 +190,7 @@ local function permission_buttons()
     return nil
   end
   return ui.row({ gap = 8, align = "center" }, {
-    ui.button({ text = "Permitir", onClick = "onAllowOnce" }),
-    ui.button({ text = "Siempre", onClick = "onAllowAlways" }),
+    ui.button({ text = "Permitir una vez", onClick = "onAllowOnce" }),
     ui.button({ text = "Rechazar", onClick = "onReject" }),
   })
 end
@@ -218,7 +235,8 @@ local function model_row(group_id, item)
   local model_id = tostring(item.id or "")
   local model_key = tostring(item.model_key or (provider .. "/" .. model_id))
   local label = tostring(item.label or item.name or model_id or "?")
-  local is_current = item.current == true
+  local is_current = (role == "primary" and item.current == true)
+    or (role ~= "primary" and (role == "model" and state.learning_model or state.supervisor_model) == item.key)
   local is_favorite = item.favorite == true
   local variants = type(item.variants) == "table" and item.variants or {}
   local options = {}
@@ -238,7 +256,7 @@ local function model_row(group_id, item)
       enabled = not model_switching,
       flexGrow = 1,
       tooltip = (is_current and "Modelo actual: " or "Usar ") .. label
-        .. (is_current and "" or " (reinicia la conversación)"),
+        .. ((is_current or role ~= "primary") and "" or " (reinicia la conversación)"),
       onClick = function()
         onModelChosen(item)
       end,
@@ -286,7 +304,7 @@ local function model_picker_view()
   local children = {
     ui.row({ align = "center", gap = 6 }, {
       ui.label({
-        text = "Elegir modelo",
+        text = role == "primary" and "Modelo principal" or (role == "model" and "Aprendizaje" or "Supervisor"),
         fontSize = 13,
         fontWeight = "semibold",
         color = "on_surface",
@@ -313,6 +331,9 @@ local function model_picker_view()
   }
   if model_error ~= "" then
     table.insert(children, ui.label({ text = model_error, fontSize = 12, color = "error" }))
+  end
+  if role ~= "primary" then
+    table.insert(children, ui.button({ text = "Usar modelo principal", onClick = "onInheritModel" }))
   end
   if model_switching then
     table.insert(children, ui.label({ text = "Cambiando modelo…", fontSize = 12, color = "on_surface_variant" }))
@@ -480,8 +501,44 @@ local function close_history()
   history_request_id = history_request_id + 1
 end
 
+local function stall_view()
+  local s = state.stall
+  local rows = {
+    ui.label({ text = "Atasco · " .. tostring(s.attempts or 0) .. " intentos", fontWeight = "bold", fontSize = 16 }),
+    ui.scroll({ flexGrow = 1 }, {
+      ui.label({ text = "Petición original\n" .. tostring(s.request), color = "on_surface" }),
+      ui.label({ text = "Problema\n" .. tostring(s.reason), color = "error" }),
+      ui.label({ text = table.concat(s.results or {}, "\n"), color = "on_surface_variant" }),
+      ui.label({ text = table.concat(s.previous or {}, "\n"), color = "on_surface_variant" }),
+    }),
+    ui.label({ text = "Contexto adicional (opcional) · escribe o dicta", fontSize = 12 }),
+    ui.input({
+      key = "context-" .. stall_id .. "-" .. tostring(stall_generation),
+      value = stall_text, focus = true, multiline = true, height = 96,
+      placeholder = "Indica otra ubicación, estrategia o motivo…",
+      submitOnEnter = false,
+      onChange = "onContextChange",
+    }),
+    ui.label({ text = local_error, color = "error", fontSize = 12 }),
+    ui.button({ text = "Llamar al supervisor", enabled = not stall_sending, onClick = "onSupervisor" }),
+    ui.button({ text = "Seguir intentando (+4)", enabled = not stall_sending, onClick = "onRetry" }),
+    ui.button({ text = "Detener", enabled = not stall_sending, onClick = "onStop" }),
+  }
+  return ui.column({ flexGrow = 1, gap = 8 }, rows)
+end
+
 render = function()
   dirty = false
+  if state.stall then
+    panel.render(stall_view())
+    last_signature = state_signature()
+    return
+  end
+  if state.permission or state.question then
+    close_model_picker()
+    close_history()
+    macros = nil
+  end
   local header = ui.column({ gap = 4 }, {
     ui.row({ align = "center", gap = 6 }, {
       ui.label({ text = "OpenAssistant", fontSize = 16, fontWeight = "bold", color = "on_surface" }),
@@ -513,7 +570,7 @@ render = function()
       ui.label({
         text = answer_text(),
         color = (state.error and state.error ~= "") and "error" or "on_surface",
-        maxLines = (state.permission or state.question) and 8 or (answer_expanded and 1000 or 6),
+        maxLines = (state.permission or state.question) and 1000 or (answer_expanded and 1000 or 6),
       }),
     }
   end
@@ -552,7 +609,22 @@ render = function()
     end
   end
 
-  if not model_picker_open then
+  if not model_picker_open and not state.permission and not state.question then
+    table.insert(body, ui.row({ gap = 4, align = "center" }, {
+      ui.label({ text = state.learning_active and "Aprendiendo…" or "Aprendizaje", fontSize = 12, flexGrow = 1 }),
+      ui.select({
+        key = "learning-mode", options = { "Desactivado", "Próxima tarea", "Continuo" },
+        selectedIndex = variant_index(modes, state.learning_mode), width = 145,
+        controlSize = "sm", onChange = "onLearningMode",
+      }),
+      ui.button({ text = "Modelo", controlSize = "sm", onClick = "onLearningPicker",
+        tooltip = (state.learning_model or "") ~= "" and state.learning_model or "Usar modelo principal" }),
+      ui.button({ text = "Supervisor", controlSize = "sm", onClick = "onSupervisorPicker",
+        tooltip = (state.supervisor_model or "") ~= "" and state.supervisor_model or "Usar modelo principal" }),
+    }))
+    if (state.learning_error or "") ~= "" then
+      table.insert(body, ui.label({ text = state.learning_error, fontSize = 12, color = "error" }))
+    end
     local preparing = (state.stt_loading or "") ~= ""
     local engine = state.stt_backend == "tinyasr" and "TinyASR" or "Whisper"
     local stt_status = state.voice_online and ("En uso: " .. engine) or "Voz no disponible"
@@ -637,6 +709,26 @@ local function sync(next_state)
     end
     if (copy.answer or "") ~= (state.answer or "") or (copy.full_answer or "") ~= (state.full_answer or "") then
       answer_expanded = false
+    end
+    if copy.stall then
+      if copy.stall.id ~= stall_id then
+        stall_id = copy.stall.id
+        stall_text = ""
+        dictated = ""
+        local_error = ""
+        stall_sending = false
+      end
+      local voice = tostring(copy.stall.dictation or "")
+      if #voice > #dictated then
+        local extra = trim(voice:sub(#dictated + 1))
+        stall_text = stall_text .. (stall_text ~= "" and "\n" or "") .. extra
+        dictated = voice
+        stall_generation = stall_generation + 1
+      end
+    elseif state.stall then
+      stall_text = ""
+      stall_id = ""
+      local_error = ""
     end
     state = copy
   end
@@ -749,7 +841,7 @@ local function load_models(silent)
   end
 end
 
-function onToggleModels()
+local function picker(target)
   if model_switching then
     return
   end
@@ -759,6 +851,7 @@ function onToggleModels()
     return
   end
   macros = nil
+  role = target
   close_history()
   model_picker_open = true
   model_models = nil
@@ -771,6 +864,51 @@ function onToggleModels()
   render()
   load_models()
 end
+
+function onToggleModels() picker("primary") end
+function onLearningPicker() picker("model") end
+function onSupervisorPicker() picker("supervisor") end
+
+local function setting(key, value)
+  api.post("/learning", { key = key, value = value }, function(res)
+    if not res or not res.ok then
+      local_error = api.error_text(res) or "Error de configuración"
+      model_error = local_error
+    else
+      local_error = ""
+      if key ~= "mode" then close_model_picker() end
+      refresh_state()
+    end
+    render()
+  end)
+end
+
+function onInheritModel() setting(role, "") end
+function onLearningMode(index)
+  local value = modes[tonumber(index) + 1]
+  if value and value ~= state.learning_mode then setting("mode", value) end
+end
+
+function onContextChange(text) stall_text = text or "" end
+local function resolve(choice)
+  if not state.stall or stall_sending then return end
+  stall_sending = true
+  local current = stall_id
+  local ok = api.post("/stall", { id = current, choice = choice, context = stall_text }, function(res)
+    if current ~= stall_id then return end
+    if not res or not res.ok then
+      stall_sending = false
+      local_error = api.error_text(res) or "No se pudo enviar la decisión."
+    end
+    refresh_state()
+    render()
+  end)
+  if not ok then stall_sending = false end
+  render()
+end
+function onSupervisor() resolve("supervisor") end
+function onRetry() resolve("retry") end
+function onStop() resolve("stop") end
 
 local function load_history()
   history_request_id = history_request_id + 1
@@ -841,6 +979,10 @@ onModelChosen = function(item)
   if provider == "" or model_id == "" then
     return
   end
+  if role ~= "primary" then
+    setting(role, item.model_key .. (item.variant and ("#" .. item.variant) or ""))
+    return
+  end
   model_switching = true
   model_error = ""
   render()
@@ -869,6 +1011,10 @@ onModelVariantChosen = function(item, index)
   local selected = tonumber(index)
   local chosen = selected ~= nil and variants[selected + 1] or nil
   if not chosen or chosen == item.variant then
+    return
+  end
+  if role ~= "primary" then
+    setting(role, item.model_key .. "#" .. chosen)
     return
   end
   local provider = tostring(item.provider or "")
@@ -1082,6 +1228,7 @@ function onSend()
 end
 
 function onSubmit(value)
+  if state.stall or state.permission or state.question then return end
   local text = trim(value)
   if text == "" then
     return
@@ -1133,8 +1280,9 @@ local function reply(decision)
 end
 
 local function answer_question(text)
+  if not state.question or not state.question.id then return end
   local_error = ""
-  api.post("/ask", { text = text }, function(res)
+  api.post("/stale", { id = state.question.id, delete = text == "sí" }, function(res)
     if not res or not res.ok then
       local_error = api.error_text(res) or "No se pudo responder la pregunta."
       dirty = true
@@ -1156,10 +1304,6 @@ end
 
 function onAllowOnce()
   reply("once")
-end
-
-function onAllowAlways()
-  reply("always")
 end
 
 function onReject()

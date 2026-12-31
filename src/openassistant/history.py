@@ -7,6 +7,10 @@ _CONTEXT_HEADERS = (
     "El usuario adjunta una captura",
     "La captura de pantalla está",
     "Memoria relevante del usuario",
+    "Entorno local:",
+    "Aclaración de:",
+    "Procedimientos disponibles",
+    "Coincidencias ambiguas:",
 )
 
 

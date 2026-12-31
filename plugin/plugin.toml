@@ -1,6 +1,6 @@
 id = "mateotaito/openassistant"
 name = "OpenAssistant"
-version = "0.1.32"
+version = "0.2.0"
 plugin_api = 56
 author = "MateoTaito"
 license = "MIT"
@@ -17,9 +17,9 @@ hover_highlight = false
 [[panel]]
 id = "panel"
 entry = "panel.luau"
-width = 430
+width = 510
 height = "content"
-max_height = 520
+max_height = 680
 placement = "floating"
 position = "top_right"
 dismiss_on_outside_click = true

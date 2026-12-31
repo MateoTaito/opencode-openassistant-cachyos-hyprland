@@ -107,6 +107,13 @@ class MemoryConfig:
 
 
 @dataclass(slots=True)
+class LearningConfig:
+    mode: str = "off"
+    model: str = ""
+    supervisor: str = ""
+
+
+@dataclass(slots=True)
 class NotesConfig:
     enabled: bool = True
     stale_days: int = 3
@@ -136,6 +143,7 @@ class Config:
     screen: ScreenConfig = field(default_factory=ScreenConfig)
     voice: VoiceConfig = field(default_factory=VoiceConfig)
     memory: MemoryConfig = field(default_factory=MemoryConfig)
+    learning: LearningConfig = field(default_factory=LearningConfig)
     notes: NotesConfig = field(default_factory=NotesConfig)
     privacy: PrivacyConfig = field(default_factory=PrivacyConfig)
     hotkeys: HotkeysConfig = field(default_factory=HotkeysConfig)
@@ -205,6 +213,7 @@ DEFAULTS: dict[str, Any] = {
         "max_entries": 200,
         "context_entries": 4,
     },
+    "learning": {"mode": "off", "model": "", "supervisor": ""},
     "notes": {"enabled": True, "stale_days": 3},
     "privacy": {"log_prompts": False, "keep_audio": False},
     "hotkeys": {
@@ -232,6 +241,7 @@ def load_config(path: Path | None = None) -> Config:
         screen=ScreenConfig(**data["screen"]),
         voice=VoiceConfig(**data["voice"]),
         memory=MemoryConfig(**data["memory"]),
+        learning=LearningConfig(**data["learning"]),
         notes=NotesConfig(**data["notes"]),
         privacy=PrivacyConfig(**data["privacy"]),
         hotkeys=HotkeysConfig(**data["hotkeys"]),
@@ -244,6 +254,10 @@ def load_config(path: Path | None = None) -> Config:
         raise ValueError("screen.quality must be 0..100")
     if cfg.voice.stt_backend not in STT_BACKENDS:
         raise ValueError("voice.stt_backend must be 'whisper' or 'tinyasr'")
+    for key in ("mode", "model", "supervisor"):
+        validate_learning(key, getattr(cfg.learning, key))
+    if cfg.memory.context_entries < 0 or cfg.memory.max_entries < 1:
+        raise ValueError("Límites de memoria inválidos")
     if cfg.notes.stale_days < 1:
         raise ValueError("notes.stale_days must be >= 1")
     return cfg
@@ -254,6 +268,21 @@ _MODEL_VALUE_RE = re.compile(
 )
 _SECTION_RE = re.compile(r"^\s*\[\s*([^\[\]]+?)\s*\]\s*(?:#.*)?$")
 _CONFIG_WRITE_LOCK = threading.Lock()
+
+
+def validate_learning(key: str, value: str) -> None:
+    if not isinstance(value, str) or key not in {"mode", "model", "supervisor"}:
+        raise ValueError("Ajuste de aprendizaje inválido")
+    if key == "mode":
+        if value not in ("off", "once", "continuous"):
+            raise ValueError("Usa off, once o continuous")
+    elif value and not _MODEL_VALUE_RE.fullmatch(value):
+        raise ValueError("Modelo inválido")
+
+
+def write_learning(key: str, value: str, path: Path | None = None) -> Path:
+    validate_learning(key, value)
+    return _write_config_scalar("learning", key, f'"{value}"', path)
 
 
 def _write_config_scalar(
@@ -410,6 +439,11 @@ auto_save = true
 save_searches = true
 max_entries = 200
 context_entries = 4
+
+[learning]
+mode = "off"
+model = ""
+supervisor = ""
 
 [privacy]
 log_prompts = false

@@ -18,6 +18,13 @@ jobs:
           pip install -e .
           pip install ruff
       - name: Lint
-        run: ruff check src tests --select F,E9
+        run: ruff check src tests scripts --select F,E9
+      - name: Privacidad
+        run: python scripts/privacy.py
       - name: Tests
-        run: python -m unittest discover -s tests -v
+        run: python scripts/check.py -v
+      - name: Panel
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y lua5.4
+          lua5.4 tests/panel.lua

@@ -52,7 +52,7 @@ class SpeechCleanupTests(unittest.TestCase):
         self.assertIn("Hola", cleaned)
 
     def test_absolute_paths_are_not_spoken(self):
-        cleaned = clean_for_speech("Archivo abierto en /home/mts/Documentos/nota.txt")
+        cleaned = clean_for_speech("Archivo abierto en /home/demo/Documentos/nota.txt")
         self.assertNotIn("/home/", cleaned)
         self.assertIn("la ruta", cleaned)
 
@@ -80,19 +80,19 @@ class VadTests(unittest.TestCase):
 class PermissionDescriptionTests(unittest.TestCase):
     def test_edit_names_the_file_in_human_terms(self):
         description = describe_permission(
-            {"action": "edit", "resources": ["/home/mts/Proyectos/Proyecto_1/README.md"]}
+            {"action": "edit", "resources": ["/home/demo/Proyectos/Proyecto_1/README.md"]}
         )
         self.assertEqual(description, "editar el archivo readme del proyecto 1")
         self.assertNotIn("/home/", description)
 
     def test_edit_question(self):
         question = permission_question(
-            {"action": "edit", "resources": ["/home/mts/Proyectos/Proyecto_1/README.md"]}
+            {"action": "edit", "resources": ["/home/demo/Proyectos/Proyecto_1/README.md"]}
         )
         self.assertEqual(question, "¿Puedo editar el archivo readme del proyecto 1?")
 
     def test_sensitive_file_stays_generic(self):
-        self.assertEqual(describe_permission({"action": "edit", "resources": ["/home/mts/secreto.txt"]}), "editar un archivo")
+        self.assertEqual(describe_permission({"action": "edit", "resources": ["/home/demo/secreto.txt"]}), "editar un archivo")
 
     def test_open_folder(self):
         self.assertEqual(

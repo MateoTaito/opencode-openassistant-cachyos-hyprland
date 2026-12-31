@@ -1,5 +1,6 @@
 import tempfile
 import unittest
+from unittest.mock import AsyncMock, patch
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -56,6 +57,7 @@ class NotesStoreTests(unittest.TestCase):
         self.assertEqual([task.text for task in stale], ["Vieja"])
 
 
+@patch("openassistant.daemon.show_panel", new=AsyncMock())
 class StaleTaskDaemonTests(unittest.IsolatedAsyncioTestCase):
     def make_assistant(self) -> tuple[Assistant, tempfile.TemporaryDirectory]:
         directory = tempfile.TemporaryDirectory()
@@ -79,7 +81,11 @@ class StaleTaskDaemonTests(unittest.IsolatedAsyncioTestCase):
         with directory:
             assistant.notes.add_task("Tarea vieja", created=date.today() - timedelta(days=4))
             await assistant.ask("hola")
-            await assistant.ask("sí")
+            with self.assertRaises(RuntimeError):
+                await assistant.ask("sí")
+            await assistant._on_transcript("sí")
+            self.assertEqual(len(assistant.notes.pending()), 1)
+            await assistant._answer_stale("sí")
             self.assertEqual(assistant.queue.qsize(), 1)
             self.assertIsNone(assistant.state.question)
             self.assertEqual(assistant.notes.pending(), [])
@@ -89,7 +95,7 @@ class StaleTaskDaemonTests(unittest.IsolatedAsyncioTestCase):
         with directory:
             assistant.notes.add_task("Tarea vieja", created=date.today() - timedelta(days=4))
             await assistant.ask("hola")
-            await assistant.ask("no")
+            await assistant._answer_stale("no")
             self.assertEqual(assistant.queue.qsize(), 1)
             self.assertEqual(len(assistant.notes.pending()), 1)
 

@@ -12,6 +12,26 @@ models/
 *.png
 !docs/assets/*.png
 .env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
 .DS_Store
 
 .ruff_cache/
+memory.json
+*.sqlite*
+*.db*
+session.json
+models.json
+environment.json
+bridge.json
+service.json
+config.toml
+notas.md
+libreta.md
+past_sesions/
+*.bak.*
+*.private.*
+/scripts/*/

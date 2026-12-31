@@ -118,6 +118,9 @@ class PushToTalkDaemonTests(unittest.IsolatedAsyncioTestCase):
         voice.start_ptt.assert_not_awaited()
 
         assistant._pending_permission = {"id": "perm_1"}
+        self.assertFalse(await assistant.ptt_start())
+        assistant._pending_permission = None
+        assistant.state.stall = {"id": "stall_1"}
         self.assertTrue(await assistant.ptt_start())
         voice.start_ptt.assert_awaited_once_with()
 

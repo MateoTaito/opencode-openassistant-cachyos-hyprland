@@ -359,9 +359,10 @@ class VoiceEngine:
         if not text:
             return
         if _strip_accents(text.lower()).strip(" .!?¡¿") in HALLUCINATIONS:
-            LOG.debug("Ignorando alucinación: %s", text)
+            LOG.debug("Ignorando transcripción descartada")
             return
-        LOG.info("Transcripción: %s", text)
+        if self.cfg.privacy.log_prompts:
+            LOG.info("Transcripción: %s", text)
         try:
             await self.on_transcript(text)
         except Exception:

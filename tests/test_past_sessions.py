@@ -106,6 +106,32 @@ class ArchiveFormatTests(unittest.TestCase):
 
 
 class ArchiveIntegrationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_archive_reads_all_pages_and_encodes_cursor(self):
+        client = Assistant(Config()).client
+        client.request = AsyncMock(
+            side_effect=[
+                {"data": [{"id": "new"}], "cursor": {"next": "q+/="}},
+                {"data": [{"id": "old"}], "cursor": {"next": None}},
+            ]
+        )
+        rows = await client.session_messages("ses_old", limit=None)
+        self.assertEqual([r["id"] for r in rows], ["new", "old"])
+        self.assertIn("cursor=q%2B%2F%3D", client.request.await_args.args[1])
+
+    async def test_failure_to_archive_does_not_delete_session(self):
+        a = Assistant(Config())
+        a.client.request = AsyncMock()
+        a.client.session_messages = AsyncMock(side_effect=TimeoutError)
+        with self.assertLogs(level="WARNING"):
+            await a.client.retire("ses_old", "reset")
+        a.client.request.assert_not_awaited()
+
+    async def test_repeated_cursor_cannot_create_partial_backup(self):
+        client = Assistant(Config()).client
+        client.request = AsyncMock(return_value={"data": [{"id": "one"}], "cursor": {"next": "loop"}})
+        with self.assertRaises(ValueError):
+            await client.session_messages("ses_old", limit=None)
+
     async def test_assistant_archives_before_reset(self):
         with tempfile.TemporaryDirectory() as directory:
             assistant = Assistant(Config())
@@ -122,7 +148,7 @@ class ArchiveIntegrationTests(unittest.IsolatedAsyncioTestCase):
             with patch("openassistant.daemon.archive_session", side_effect=fake_archive):
                 path = await assistant._archive_session("ses_old", "Cambio de modelo")
             self.assertIsNotNone(path)
-            assistant.client.session_messages.assert_awaited_once_with("ses_old", limit=500)
+            assistant.client.session_messages.assert_awaited_once_with("ses_old", limit=None)
             self.assertEqual(archived[0][1]["session_id"], "ses_old")
             self.assertEqual(archived[0][1]["reason"], "Cambio de modelo")
 
@@ -132,6 +158,7 @@ class ArchiveIntegrationTests(unittest.IsolatedAsyncioTestCase):
 
             async def on_reset(session_id, reason):
                 events.append(("archive", session_id, reason))
+                return Path(directory) / "archive.md"
 
             client = OpenCodeClient(
                 ("opencode", "new-model", None),

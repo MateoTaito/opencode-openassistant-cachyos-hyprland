@@ -25,6 +25,13 @@ class State:
     session_id: str = ""
     model: str = ""
     model_name: str = ""
+    learning_mode: str = "off"
+    learning_model: str = ""
+    supervisor_model: str = ""
+    learning_active: bool = False
+    learning_error: str = ""
+    stall: dict[str, Any] | None = None
+    silent: bool = False
     answer: str = ""
     full_answer: str = ""
     truncated: bool = False

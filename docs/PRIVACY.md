@@ -6,6 +6,14 @@
 - Cuando el punto rojo está activo, una captura JPEG de la pantalla completa
   (o del monitor enfocado si `screen.capture = "focused"`).
 - La transcripción local de tu voz cuando el micrófono está activo.
+- La clase de la ventana activa, recuerdos y procedimientos seleccionados. Si la
+  petición es pertinente, se añaden el directorio personal, pantallas detectadas
+  o identificadores de aplicaciones. Estos datos llegan al proveedor.
+- Si habilitas el aprendizaje, un modelo adicional recibe datos de esa tarea
+  (petición, resultado, ejemplos de llamadas y aclaraciones). El supervisor
+  recibe un resumen similar solo si lo eliges en el atasco. No se adjuntan
+  capturas ni conversaciones archivadas a esas generaciones. Los filtros de
+  secretos son parciales: evita dictarlos o mostrarlos en pantalla.
 
 OpenCode usa el proveedor configurado (`opencode-go` por defecto). El modelo
 `deepseek-v4.1-flash` procesa las imágenes y el texto en el servicio remoto del proveedor.
@@ -26,20 +34,21 @@ Desactivar TinyASR conserva esos archivos para poder reutilizarlos sin conexión
   `~/.local/state/openassistant/past_sesions/` (0700) como Markdown (0600) con
   título, fecha, hora, duración, resumen y transcripción. No se sube al repo y
   se borra con `uninstall.sh --purge` o eliminando la carpeta.
-- Logs: journal del servicio; no incluyen audio. Las transcripciones se registran
-  a nivel INFO en el journal (`Transcripción: ...`). Si no quieres eso, sube el
-  nivel de log o desactiva la voz.
-- Memoria: `~/.local/state/openassistant/memory.json` (0600). Guarda apps,
-  rutas y consultas reutilizables, no el contenido de los archivos. Se puede
-  borrar con `openassistant memory clear --yes`.
+- Logs: las transcripciones solo se registran si `privacy.log_prompts = true`.
+- Estado local: `~/.local/state/openassistant/`. `knowledge.sqlite3` (0600)
+  incluye recuerdos, evidencias por aplicación y métricas de hasta 90 días.
+  Conserva las aclaraciones y resultados locales hasta archivarlos. El comando
+  `openassistant memory clear --yes` borra conocimientos y su evidencia;
+  conserva las métricas, el archivo de sesiones, scripts y el `memory.json`
+  antiguo. `environment.json` se regenera al iniciar el servicio.
 - Notas y tareas: `~/.local/state/openassistant/notas.md` (0600). Es un
   documento local con las tareas y notas que el usuario pide guardar; no se
   sube al repositorio. Se puede editar o borrar como cualquier archivo.
 - Libreta de ideas: `~/.local/state/openassistant/libreta.md` (0600). Guarda
   ideas libres, posiblemente ajenas al proyecto, y tampoco se sube al repo.
-- Scripts reutilizables: `~/.local/share/openassistant/scripts/` (0700). Solo
-  deben guardarse utilidades generales, sin secretos ni datos personales. No se
-  borran al desinstalar salvo con `uninstall.sh --purge`.
+- Scripts reutilizables: `~/.local/share/openassistant/scripts/` (0700).
+  Los manifiestos privados pueden contener rutas, enlaces o ejemplos de
+  peticiones. No los publiques. Se conservan salvo con `uninstall.sh --purge`.
 - Configuración: `~/.config/openassistant/config.toml`.
 - Sesión: `~/.local/state/openassistant/session.json`.
 
@@ -59,6 +68,9 @@ reactiva al terminar la respuesta y el TTS. Si no quieres escucha permanente,
 activa el modo push-to-talk desde el panel (`Alt+Z`), pon `push_to_talk = true`
 en `[voice]`, desactiva la voz con `enabled = false` o pulsa `Alt+C` al iniciar.
 En modo PTT el micrófono solo se abre mientras mantienes pulsado `Alt+|`.
+Durante un atasco, el dictado se añade al borrador. Detener guarda el texto
+localmente; reintentar lo envía al modelo y pedir supervisión lo comparte
+también con el supervisor. Los permisos solo se responden en el panel.
 
 La palabra clave “oye opee” se probó y se retiró por baja precisión. Queda como
 trabajo futuro con un detector dedicado.
