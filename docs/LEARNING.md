@@ -2,7 +2,7 @@
 
 ## Empezar
 
-En **Alt+Z → Aprendizaje**, elige:
+En **Alt+Z → Configuración → Aprendizaje → Modo**, elige:
 
 | Modo | Efecto |
 |---|---|
@@ -11,7 +11,7 @@ En **Alt+Z → Aprendizaje**, elige:
 | Continuo | Analiza en segundo plano cada tarea apta. Permanece activo entre reinicios. |
 
 Puedes decir «Aprende cómo hacer esto» antes de la tarea, «Activa el modo
-aprendizaje» o «Deja de aprender». Son controles locales. **Modelo** cambia
+aprendizaje» o «Deja de aprender». Son controles locales. **Modelo de aprendizaje** cambia
 quién aprende. **Supervisor** elige a quién consultar durante un atasco.
 Elige **Usar modelo principal** para volver a heredar el modelo. Cada rol
 admite su propia variante. Cambiar los auxiliares conserva la conversación.

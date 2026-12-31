@@ -11,12 +11,12 @@ local open_count = 0
 local input_generation = 0
 local draft = ""
 local local_error = ""
+local page = "chat"
+local page_id = 0
+local settings_error = ""
 local macros = nil
-local model_picker_open = false
-local model_models = nil
 local model_groups = nil
 local model_collapsed = {}
-local model_current_index = 0
 local model_error = ""
 local model_loading = false
 local model_switching = false
@@ -30,12 +30,11 @@ local onReloadModels
 local onAddProviders
 local render
 local answer_expanded = false
-local history_open = false
 local history_messages = nil
 local history_error = ""
 local history_loading = false
-local history_request_id = 0
 local role = "primary"
+local model_titles = { primary = "Modelo principal", model = "Modelo de aprendizaje", supervisor = "Supervisor" }
 local stall_id = ""
 local stall_text = ""
 local dictated = ""
@@ -302,29 +301,10 @@ end
 
 local function model_picker_view()
   local children = {
-    ui.row({ align = "center", gap = 6 }, {
-      ui.label({
-        text = role == "primary" and "Modelo principal" or (role == "model" and "Aprendizaje" or "Supervisor"),
-        fontSize = 13,
-        fontWeight = "semibold",
-        color = "on_surface",
-        flexGrow = 1,
-      }),
-      ui.button({
-        key = "model-reload",
-        glyph = "refresh",
-        glyphSize = 14,
-        controlSize = "sm",
-        variant = "ghost",
-        tooltip = "Recargar modelos y proveedores",
-        enabled = not model_loading and not model_switching,
-        onClick = function()
-          onReloadModels()
-        end,
-      }),
-    }),
     ui.label({
-      text = "Favoritos primero, luego Modelos gratuitos, OpenCode GO y OpenAI. Pulsa una sección para desplegarla o contraerla; el selector junto a cada modelo cambia su nivel de esfuerzo.",
+      text = role == "primary"
+        and "Cambiar el modelo principal o su nivel de esfuerzo reinicia la conversación."
+        or "Puedes elegir otro modelo y nivel de esfuerzo sin reiniciar la conversación.",
       fontSize = 11,
       color = "on_surface_variant",
     }),
@@ -411,15 +391,31 @@ local function model_picker_view()
   return ui.column({ gap = 6, flexGrow = 1 }, children)
 end
 
-local function close_model_picker()
-  model_picker_open = false
-  model_models = nil
+-- Las vistas secundarias comparten el borrador y la respuesta, pero no sus peticiones.
+local function set_page(target)
+  page = target
+  page_id = page_id + 1
+  settings_error = ""
+  macros = nil
   model_groups = nil
   model_error = ""
   model_loading = false
+  model_switching = false
   model_provider_opening = false
   model_provider_notice = ""
   model_request_id = model_request_id + 1
+  history_messages = nil
+  history_error = ""
+  history_loading = false
+end
+
+local function post_on_page(path, payload, callback)
+  local id = page_id
+  return api.post(path, payload, function(res)
+    if panel_open and id == page_id then
+      callback(res)
+    end
+  end)
 end
 
 local function macro_list()
@@ -468,12 +464,6 @@ local function history_view()
     }))
     return children
   end
-  table.insert(children, ui.label({
-    text = "Historial de la conversación actual",
-    fontSize = 13,
-    fontWeight = "semibold",
-    color = "on_surface",
-  }))
   for _, item in ipairs(history_messages) do
     local is_user = item.role == "user"
     table.insert(children, ui.column({ gap = 2 }, {
@@ -491,14 +481,6 @@ local function history_view()
     }))
   end
   return children
-end
-
-local function close_history()
-  history_open = false
-  history_messages = nil
-  history_error = ""
-  history_loading = false
-  history_request_id = history_request_id + 1
 end
 
 local function stall_view()
@@ -527,169 +509,206 @@ local function stall_view()
   return ui.column({ flexGrow = 1, gap = 8 }, rows)
 end
 
-render = function()
-  dirty = false
-  if state.stall then
-    panel.render(stall_view())
-    last_signature = state_signature()
-    return
+local function settings_row(label, control, detail)
+  local children = {
+    ui.label({ text = label, fontSize = 13, color = "on_surface", flexGrow = 1 }),
+  }
+  if detail then
+    table.insert(children, ui.label({ text = detail, fontSize = 12, color = "on_surface_variant" }))
   end
-  if state.permission or state.question then
-    close_model_picker()
-    close_history()
-    macros = nil
+  table.insert(children, control)
+  return ui.row({ gap = 8, align = "center" }, children)
+end
+
+local function settings_section(title, rows, action)
+  local heading = {
+    ui.label({ text = title, fontSize = 13, fontWeight = "semibold", color = "primary", flexGrow = 1 }),
+  }
+  if action then table.insert(heading, action) end
+  table.insert(rows, 1, ui.row({ align = "center", gap = 8 }, heading))
+  return ui.column({ gap = 6 }, rows)
+end
+
+local function model_setting(target, value, handler)
+  local name = "Igual que el principal"
+  if target == "primary" then
+    name = model_label()
+  elseif (value or "") ~= "" then
+    name = value:match("^[^/]+/(.+)$") or value
   end
-  local header = ui.column({ gap = 4 }, {
-    ui.row({ align = "center", gap = 6 }, {
-      ui.label({ text = "OpenAssistant", fontSize = 16, fontWeight = "bold", color = "on_surface" }),
-      ui.button({
-        text = model_label(),
-        fontSize = 12,
-        controlSize = "sm",
-        selected = model_picker_open,
-        tooltip = "Cambiar modelo (reinicia la conversación)",
-        onClick = "onToggleModels",
-      }),
-      ui.spacer({ flexGrow = 1 }),
-      ui.button({
-        glyph = state.voice_reply_enabled == false and "volume-off" or "volume",
-        tooltip = "Alt+V: respuestas habladas on/off",
-        onClick = "onToggleVoice",
-      }),
-      ui.button({ glyph = "refresh", tooltip = "Alt+B: reiniciar el contexto", onClick = "onReset" }),
-      ui.button({ glyph = "x", onClick = "onClose" }),
-    }),
-    ui.label({ text = status_text(), fontSize = 12, color = "on_surface_variant" }),
-  })
+  return settings_row(model_titles[target], ui.button({
+    text = truncate_text(name, MAX_MODEL_ROW_CHARS),
+    controlSize = "sm",
+    variant = "outline",
+    tooltip = target == "primary" and "Cambiar modelo (reinicia la conversación)"
+      or ((value or "") ~= "" and value or "Elegir otro modelo"),
+    onClick = handler,
+  }))
+end
 
-  local scroll_children
-  if history_open then
-    scroll_children = history_view()
-  else
-    scroll_children = {
-      ui.label({
-        text = answer_text(),
-        color = (state.error and state.error ~= "") and "error" or "on_surface",
-        maxLines = (state.permission or state.question) and 1000 or (answer_expanded and 1000 or 6),
-      }),
-    }
+local function settings_view()
+  local preparing = (state.stt_loading or "") ~= ""
+  local engine = state.stt_backend == "tinyasr" and "TinyASR" or "Whisper"
+  local stt_status = state.voice_online and ("En uso: " .. engine) or "Voz no disponible"
+  if preparing then
+    stt_status = state.stt_loading == "tinyasr" and "Preparando TinyASR…" or "Cargando Whisper…"
   end
-
-  local body = { header }
-
-  if model_picker_open then
-    table.insert(body, model_picker_view())
-  else
-    if macros then
-      table.insert(body, macro_list())
-    end
-    table.insert(body, ui.scroll({ flexGrow = 1, gap = 8 }, scroll_children))
+  local voice = {
+    settings_row("Respuestas habladas", ui.toggle({
+      key = "voice-toggle",
+      checked = state.voice_reply_enabled ~= false,
+      onChange = "onToggleVoice",
+    }), "Alt + V"),
+    settings_row("Modo pulsar para hablar", ui.toggle({
+      key = "ptt-toggle",
+      checked = state.ptt_enabled == true,
+      onChange = "onTogglePtt",
+    }), "Mantén Alt + |"),
+    settings_row("TinyASR (experimental)", ui.toggle({
+      key = "tinyasr-toggle",
+      checked = state.stt_preference == "tinyasr",
+      enabled = state.online == true and state.voice_online == true and not preparing,
+      tooltip = "Transcripción local. La primera activación descarga el modelo del idioma. Apaga para usar Whisper.",
+      onChange = "onToggleTinyASR",
+    }), stt_status),
+  }
+  if (state.stt_error or "") ~= "" then
+    table.insert(voice, ui.label({ text = state.stt_error, fontSize = 12, color = "error" }))
   end
-
-  local permission = permission_buttons()
-  if permission ~= nil then
-    table.insert(body, permission)
-  else
-    local question = question_buttons()
-    if question ~= nil then
-      table.insert(body, question)
-    elseif state.truncated and not history_open and not model_picker_open then
-      table.insert(body, ui.row({ gap = 8, align = "center" }, {
-        ui.label({
-          text = answer_expanded and "Respuesta completa" or "Respuesta recortada",
-          fontSize = 12,
-          color = "on_surface_variant",
-          flexGrow = 1,
+  local learning = {
+    settings_row(state.learning_active and "Aprendiendo…" or "Modo", ui.select({
+      key = "learning-mode", options = { "Desactivado", "Próxima tarea", "Continuo" },
+      selectedIndex = variant_index(modes, state.learning_mode), width = 145,
+      controlSize = "sm", onChange = "onLearningMode",
+    })),
+    model_setting("model", state.learning_model, "onLearningPicker"),
+    model_setting("supervisor", state.supervisor_model, "onSupervisorPicker"),
+  }
+  if (state.learning_error or "") ~= "" then
+    table.insert(learning, ui.label({ text = state.learning_error, fontSize = 12, color = "error" }))
+  end
+  local sections = {
+    settings_section("Conversación", {
+      model_setting("primary", state.model, "onToggleModels"),
+      ui.row({ gap = 8, align = "center" }, {
+        ui.button({
+          text = "Historial", glyph = "history", controlSize = "sm", variant = "outline", flexGrow = 1,
+          tooltip = "Ver historial de la conversación actual", onClick = "onToggleHistory",
         }),
         ui.button({
-          text = answer_expanded and "Ver menos" or "Ver más",
-          onClick = "onToggleExpanded",
+          text = "Nueva conversación", glyph = "plus", controlSize = "sm", variant = "outline", flexGrow = 1,
+          tooltip = "Alt+B: reiniciar el contexto", onClick = "onReset",
         }),
+      }),
+    }),
+    settings_section("Voz y micrófono", voice),
+    settings_section("Aprendizaje", learning),
+    settings_section("Atajos de teclado", macros and { macro_list() } or {}, ui.button({
+      text = macros and "Ocultar" or "Mostrar",
+      controlSize = "sm", variant = "ghost", onClick = "onToggleMacros",
+    })),
+  }
+  if settings_error ~= "" then
+    table.insert(sections, 1, ui.label({ text = settings_error, color = "error", fontSize = 12 }))
+  end
+  return ui.scroll({ key = "settings", flexGrow = 1, gap = 16 }, sections)
+end
+
+local function header()
+  local row = {}
+  if page == "chat" then
+    table.insert(row, ui.label({ text = "OpenAssistant", fontSize = 16, fontWeight = "bold", color = "on_surface" }))
+    table.insert(row, ui.label({ text = model_label(), fontSize = 12, color = "on_surface_variant", flexGrow = 1 }))
+    if not state.permission and not state.question then
+      table.insert(row, ui.button({
+        text = "Configuración", glyph = "settings", controlSize = "sm", variant = "ghost",
+        onClick = "onSettings",
+      }))
+    end
+  else
+    table.insert(row, ui.button({
+      text = "Volver", glyph = "arrow-left", controlSize = "sm", variant = "ghost",
+      enabled = not model_switching, onClick = "onBack",
+    }))
+    local title = page == "settings" and "Configuración" or (page == "history" and "Historial" or model_titles[role])
+    table.insert(row, ui.label({ text = title, fontSize = 16, fontWeight = "bold", color = "on_surface", flexGrow = 1 }))
+    if page == "models" then
+      table.insert(row, ui.button({
+        key = "model-reload", glyph = "refresh", controlSize = "sm", variant = "ghost",
+        tooltip = "Recargar modelos y proveedores", enabled = not model_loading and not model_switching,
+        onClick = onReloadModels,
       }))
     end
   end
+  table.insert(row, ui.button({ glyph = "x", tooltip = "Cerrar", controlSize = "sm", variant = "ghost", onClick = "onClose" }))
+  return ui.row({ align = "center", gap = 6 }, row)
+end
 
-  if not model_picker_open and not state.permission and not state.question then
-    table.insert(body, ui.row({ gap = 4, align = "center" }, {
-      ui.label({ text = state.learning_active and "Aprendiendo…" or "Aprendizaje", fontSize = 12, flexGrow = 1 }),
-      ui.select({
-        key = "learning-mode", options = { "Desactivado", "Próxima tarea", "Continuo" },
-        selectedIndex = variant_index(modes, state.learning_mode), width = 145,
-        controlSize = "sm", onChange = "onLearningMode",
+local function chat_view()
+  local status = status_text()
+  local settings_warning = (state.learning_error or "") ~= "" or (state.stt_error or "") ~= ""
+  if state.learning_active then status = status .. " · Aprendiendo…" end
+  if settings_warning and not state.permission and not state.question then
+    status = status .. " · Revisa Configuración"
+  end
+  local body = {
+    ui.column({ gap = 4 }, {
+      header(),
+      ui.label({ text = status, fontSize = 12, color = "on_surface_variant" }),
+    }),
+    ui.scroll({ key = "answer", flexGrow = 1 }, {
+      ui.label({
+        text = answer_text(),
+        color = (state.error and state.error ~= "") and "error" or "on_surface",
+        maxLines = (state.permission or state.question or answer_expanded) and 1000 or 6,
       }),
-      ui.button({ text = "Modelo", controlSize = "sm", onClick = "onLearningPicker",
-        tooltip = (state.learning_model or "") ~= "" and state.learning_model or "Usar modelo principal" }),
-      ui.button({ text = "Supervisor", controlSize = "sm", onClick = "onSupervisorPicker",
-        tooltip = (state.supervisor_model or "") ~= "" and state.supervisor_model or "Usar modelo principal" }),
-    }))
-    if (state.learning_error or "") ~= "" then
-      table.insert(body, ui.label({ text = state.learning_error, fontSize = 12, color = "error" }))
-    end
-    local preparing = (state.stt_loading or "") ~= ""
-    local engine = state.stt_backend == "tinyasr" and "TinyASR" or "Whisper"
-    local stt_status = state.voice_online and ("En uso: " .. engine) or "Voz no disponible"
-    if preparing then
-      stt_status = state.stt_loading == "tinyasr" and "Preparando TinyASR…" or "Cargando Whisper…"
-    end
-    table.insert(body, ui.row({ gap = 8, align = "center" }, {
-      ui.label({ text = "TinyASR (experimental)", fontSize = 12, color = "on_surface", flexGrow = 1 }),
-      ui.label({ text = stt_status, fontSize = 12, color = "on_surface_variant" }),
-      ui.toggle({
-        key = "tinyasr-toggle",
-        checked = state.stt_preference == "tinyasr",
-        enabled = state.online == true and state.voice_online == true and not preparing,
-        tooltip = "Transcripción local. La primera activación descarga el modelo del idioma. Apaga para usar Whisper.",
-        onChange = "onToggleTinyASR",
-      }),
-    }))
-    if (state.stt_error or "") ~= "" then
-      table.insert(body, ui.label({ text = state.stt_error, fontSize = 12, color = "error" }))
-    end
-
+    }),
+  }
+  if state.permission or state.question then
+    local actions = permission_buttons() or question_buttons()
+    if actions then table.insert(body, actions) end
+    return body
+  end
+  if state.truncated then
     table.insert(body, ui.row({ gap = 8, align = "center" }, {
       ui.label({
-        text = state.ptt_enabled and "Mantén Alt + | para hablar" or "Modo pulsar para hablar (Alt + |)",
-        fontSize = 12,
-        color = "on_surface_variant",
-        flexGrow = 1,
+        text = answer_expanded and "Respuesta completa" or "Respuesta recortada",
+        fontSize = 12, color = "on_surface_variant", flexGrow = 1,
       }),
-      ui.toggle({
-        key = "ptt-toggle",
-        checked = state.ptt_enabled == true,
-        onChange = "onTogglePtt",
-      }),
-      ui.button({
-        text = "Historial",
-        controlSize = "sm",
-        fontSize = 12,
-        selected = history_open,
-        tooltip = history_open and "Ocultar historial" or "Ver historial de la conversación actual",
-        onClick = "onToggleHistory",
-      }),
-    }))
-
-    table.insert(body, ui.row({ gap = 8, align = "center" }, {
-      ui.input({
-        key = "query-" .. tostring(open_count) .. "-" .. tostring(input_generation),
-        value = draft,
-        placeholder = state.permission and "Responde el permiso arriba" or (state.question and "Responde sí o no" or "Pregunta rápida…"),
-        focus = true,
-        submitOnEnter = true,
-        onChange = "onQueryChange",
-        onSubmit = "onSubmit",
-        enabled = state.permission == nil,
-        flexGrow = 1,
-      }),
-      ui.button({ text = "Enviar", onClick = "onSend", enabled = state.permission == nil }),
-      ui.button({
-        text = "Macros",
-        tooltip = macros and "Ocultar atajos" or "Mostrar atajos",
-        onClick = "onToggleMacros",
-      }),
+      ui.button({ text = answer_expanded and "Ver menos" or "Ver más", onClick = "onToggleExpanded" }),
     }))
   end
+  table.insert(body, ui.row({ gap = 8, align = "center" }, {
+    ui.input({
+      key = "query-" .. tostring(open_count) .. "-" .. tostring(input_generation),
+      value = draft, placeholder = "Pregunta rápida…", focus = true, submitOnEnter = true,
+      onChange = "onQueryChange", onSubmit = "onSubmit", flexGrow = 1,
+    }),
+    ui.button({ text = "Enviar", onClick = "onSend" }),
+  }))
+  return body
+end
 
-  panel.render(ui.column({ flexGrow = 1, gap = 10 }, body))
+render = function()
+  dirty = false
+  if page ~= "chat" and (state.permission or state.question or state.stall) then
+    set_page("chat")
+  end
+  if state.stall then
+    panel.render(stall_view())
+  else
+    local body
+    if page == "settings" then
+      body = { header(), settings_view() }
+    elseif page == "models" then
+      body = { header(), model_picker_view() }
+    elseif page == "history" then
+      body = { header(), ui.scroll({ key = "history", flexGrow = 1, gap = 8 }, history_view()) }
+    else
+      body = chat_view()
+    end
+    panel.render(ui.column({ flexGrow = 1, gap = 10 }, body))
+  end
   last_signature = state_signature()
 end
 
@@ -774,14 +793,22 @@ function onOpen(_context)
   open_count = open_count + 1
   local_error = ""
   answer_expanded = false
-  macros = nil
-  model_switching = false
-  close_model_picker()
-  close_history()
+  set_page("chat")
   panel_open = true
   sync(noctalia.state.get("oa"))
   refresh_state()
   dirty = true
+  render()
+end
+
+function onSettings()
+  set_page("settings")
+  render()
+end
+
+function onBack()
+  if model_switching then return end
+  set_page(page == "settings" and "chat" or "settings")
   render()
 end
 
@@ -807,7 +834,7 @@ local function load_models(silent)
   end
   model_error = ""
   local accepted = api.get("/models", function(res)
-    if request_id ~= model_request_id or not panel_open or not model_picker_open then
+    if request_id ~= model_request_id or not panel_open or page ~= "models" then
       return
     end
     model_loading = false
@@ -819,8 +846,6 @@ local function load_models(silent)
       end
       if type(groups) == "table" then
         model_groups = groups
-        model_models = data.models
-        model_current_index = tonumber(data.current_index) or -1
         if type(data.model_name) == "string" and data.model_name ~= "" then
           state.model_name = data.model_name
         end
@@ -842,24 +867,8 @@ local function load_models(silent)
 end
 
 local function picker(target)
-  if model_switching then
-    return
-  end
-  if model_picker_open then
-    close_model_picker()
-    render()
-    return
-  end
-  macros = nil
+  set_page("models")
   role = target
-  close_history()
-  model_picker_open = true
-  model_models = nil
-  model_groups = nil
-  model_current_index = 0
-  model_error = ""
-  model_provider_notice = ""
-  model_provider_opening = false
   model_loading = true
   render()
   load_models()
@@ -870,13 +879,13 @@ function onLearningPicker() picker("model") end
 function onSupervisorPicker() picker("supervisor") end
 
 local function setting(key, value)
-  api.post("/learning", { key = key, value = value }, function(res)
+  post_on_page("/learning", { key = key, value = value }, function(res)
     if not res or not res.ok then
-      local_error = api.error_text(res) or "Error de configuración"
-      model_error = local_error
+      local message = api.error_text(res) or "Error de configuración"
+      if key == "mode" then settings_error = message else model_error = message end
     else
-      local_error = ""
-      if key ~= "mode" then close_model_picker() end
+      settings_error = ""
+      if key ~= "mode" then set_page("settings") end
       refresh_state()
     end
     render()
@@ -910,22 +919,17 @@ function onSupervisor() resolve("supervisor") end
 function onRetry() resolve("retry") end
 function onStop() resolve("stop") end
 
-local function load_history()
-  history_request_id = history_request_id + 1
-  local request_id = history_request_id
+function onToggleHistory()
+  set_page("history")
+  local id = page_id
   history_loading = true
-  history_error = ""
+  render()
   local accepted = api.get("/history", function(res)
-    if request_id ~= history_request_id or not panel_open or not history_open then
+    if id ~= page_id or not panel_open then
       return
     end
     history_loading = false
-    local body = res and res.ok and res.body
-    if type(body) == "string" then
-      local ok, decoded = pcall(noctalia.json.decode, body)
-      body = ok and decoded
-    end
-    local data = type(body) == "table" and (body.data or body) or nil
+    local data = decode_response_body(res)
     if type(data) == "table" and type(data.messages) == "table" then
       history_messages = data.messages
     else
@@ -938,22 +942,6 @@ local function load_history()
     history_error = "No se pudo cargar el historial."
     render()
   end
-end
-
-function onToggleHistory()
-  if history_open then
-    close_history()
-    render()
-    return
-  end
-  macros = nil
-  close_model_picker()
-  history_open = true
-  history_messages = nil
-  history_error = ""
-  history_loading = true
-  render()
-  load_history()
 end
 
 local function set_favorite_flag(key, favorite)
@@ -990,14 +978,14 @@ onModelChosen = function(item)
   if type(item.variant) == "string" and item.variant ~= "" then
     payload.variant = item.variant
   end
-  api.post("/model", payload, function(res)
+  post_on_page("/model", payload, function(res)
     model_switching = false
     if not res or not res.ok then
       model_error = api.error_text(res) or "No se pudo cambiar el modelo."
       render()
       return
     end
-    close_model_picker()
+    set_page("settings")
     refresh_state()
     render()
   end)
@@ -1028,7 +1016,7 @@ onModelVariantChosen = function(item, index)
     model_switching = true
   end
   render()
-  api.post("/model/variant", { provider = provider, id = model_id, variant = chosen }, function(res)
+  post_on_page("/model/variant", { provider = provider, id = model_id, variant = chosen }, function(res)
     model_switching = false
     if not res or not res.ok then
       model_error = api.error_text(res) or "No se pudo cambiar el nivel de esfuerzo."
@@ -1038,7 +1026,7 @@ onModelVariantChosen = function(item, index)
     local data = decode_response_body(res)
     local applied = type(data) == "table" and data.applied == true
     if applied then
-      close_model_picker()
+      set_page("settings")
       refresh_state()
       render()
     else
@@ -1063,7 +1051,7 @@ onToggleFavorite = function(item)
   set_favorite_flag(key, favorite)
   model_error = ""
   render()
-  api.post("/model/favorite", { provider = provider, id = model_id, favorite = favorite }, function(res)
+  post_on_page("/model/favorite", { provider = provider, id = model_id, favorite = favorite }, function(res)
     if not res or not res.ok then
       set_favorite_flag(key, was_favorite)
       model_error = api.error_text(res) or "No se pudo actualizar favoritos."
@@ -1091,7 +1079,7 @@ onAddProviders = function()
   model_provider_notice = ""
   model_error = ""
   render()
-  api.post("/providers/add", {}, function(res)
+  post_on_page("/providers/add", {}, function(res)
     model_provider_opening = false
     if not res or not res.ok then
       model_error = api.error_text(res) or "No se pudo abrir la terminal para agregar proveedores."
@@ -1103,16 +1091,11 @@ onAddProviders = function()
 end
 
 function onToggleMacros()
-  if model_switching then
-    return
-  end
   if macros then
     macros = nil
     render()
     return
   end
-  close_model_picker()
-  close_history()
   local view = {}
   macros = view
   render()
@@ -1138,14 +1121,24 @@ function onToggleMacros()
   end
 end
 
-function onToggleVoice()
-  api.post("/toggle-voice", {}, function(res)
+local function toggle_voice_option(path, failure)
+  post_on_page(path, {}, function(res)
     if not res or not res.ok then
-      local_error = api.error_text(res) or "No se pudo cambiar la voz."
-      dirty = true
-      render()
+      settings_error = api.error_text(res) or failure
+    else
+      settings_error = ""
+      refresh_state()
     end
+    render()
   end)
+end
+
+function onToggleVoice()
+  toggle_voice_option("/toggle-voice", "No se pudo cambiar la voz.")
+end
+
+function onTogglePtt()
+  toggle_voice_option("/toggle-ptt", "No se pudo cambiar el modo pulsar para hablar.")
 end
 
 function onToggleTinyASR(value)
@@ -1172,35 +1165,16 @@ function onToggleTinyASR(value)
   end
 end
 
-function onTogglePtt(value)
-  local enabled = value == "true"
-  local previous = state.ptt_enabled == true
-  state.ptt_enabled = enabled
-  dirty = true
-  render()
-  api.post("/toggle-ptt", {}, function(res)
-    if not res or not res.ok then
-      state.ptt_enabled = previous
-      local_error = api.error_text(res) or "No se pudo cambiar el modo pulsar para hablar."
-      dirty = true
-      render()
-      return
-    end
-    refresh_state()
-  end)
-end
-
 function onReset()
+  if state.stall or state.permission or state.question then return end
   local_error = ""
   answer_expanded = false
-  close_history()
+  set_page("chat")
   state.answer = ""
   state.full_answer = ""
   state.streaming = ""
   state.truncated = false
   state.error = ""
-  state.permission = nil
-  state.question = nil
   dirty = true
   render()
   api.post("/reset", {}, function(res)
@@ -1214,8 +1188,7 @@ end
 
 function onClose()
   panel_open = false
-  model_request_id = model_request_id + 1
-  history_request_id = history_request_id + 1
+  set_page("chat")
   panel.close()
 end
 
@@ -1237,7 +1210,7 @@ function onSubmit(value)
   input_generation = input_generation + 1
   local_error = ""
   answer_expanded = false
-  close_history()
+  set_page("chat")
   state.busy = true
   state.answer = ""
   state.full_answer = ""

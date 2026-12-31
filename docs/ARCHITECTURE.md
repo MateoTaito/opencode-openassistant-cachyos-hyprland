@@ -103,7 +103,7 @@ Endpoints:
 |---|---|---|
 | GET | `/health` | Comprobación sin auth |
 | GET | `/state` | Estado actual (incluye `model`, `model_name`, `ptt_enabled` y `mic_enabled`) |
-| GET | `/hotkeys` | Atajos de `[hotkeys]` para el botón Macros |
+| GET | `/hotkeys` | Atajos de `[hotkeys]` para Configuración → Atajos de teclado |
 | GET | `/models` | Modelos agrupados (Favoritos, Modelos gratuitos, OpenCode GO, OpenAI), variantes y preferencias |
 | POST | `/model` | Cambiar modelo (`provider`, `id`, `variant` opcional); reinicia la sesión |
 | POST | `/model/variant` | Guardar esfuerzo de un modelo o aplicarlo si es el actual |
@@ -130,8 +130,10 @@ Endpoints:
 
 El plugin lee `bridge.json`, se suscribe a `/events` y publica un único estado
 compartido en `noctalia.state` (`oa`). El widget pinta los puntos y el nombre
-del modelo; el panel renderiza respuestas, permisos y el selector de modelo. Al
-desplegar **Macros**, el panel hace una petición autenticada a `/hotkeys`; el
+del modelo. El panel conserva el borrador al navegar entre la consulta,
+**Configuración**, el selector de modelos y el historial. Los permisos, las
+preguntas y los atascos interrumpen esa navegación. Al desplegar **Atajos de
+teclado** en **Configuración**, el panel hace una petición autenticada a `/hotkeys`; el
 daemon lee la configuración actual y devuelve los siete atajos con los valores
 predeterminados para los que no se hayan personalizado. Al desplegar el modelo,
 el panel consulta `/models` y muestra las secciones con favoritos, estrellas y

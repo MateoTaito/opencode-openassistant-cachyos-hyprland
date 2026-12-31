@@ -119,7 +119,7 @@ El instalador incluye `tinyasr-kit==0.1.0` en Linux x86_64 y aarch64 si hay
 un paquete binario compatible. Si no puede instalarlo, continúa con Whisper y
 Piper. Para omitir TinyASR en una instalación manual usa `-e '.[voice]'`.
 
-Desde **Alt+Z**, el interruptor **TinyASR (experimental)** prepara y selecciona
+En **Alt+Z → Configuración → Voz y micrófono**, **TinyASR (experimental)** prepara y selecciona
 el motor local. Para descargar o probar un motor sin seleccionarlo, usa:
 
 ```bash

@@ -137,7 +137,8 @@ Reglas:
   `openassistantd`.
 - `assistant.model` usa `proveedor/modelo#variante`. DeepSeek V4.1 Flash 1017
   solo ofrece `low`, `high` y `max`; **`none` no existe** para ese modelo.
-- El selector del panel (`Alt+Z`) agrupa los modelos de `/api/model`: primero
+- El selector de **Configuración → Conversación → Modelo principal** (`Alt+Z`)
+  agrupa los modelos de `/api/model`: primero
   **Favoritos** (estrella persistente en
   `~/.local/state/openassistant/models.json`), luego **Modelos gratuitos** con
   todos los modelos Free (por nombre `[free]`, proveedor `opencode` o costo
@@ -167,7 +168,7 @@ Reglas:
 
 ### Cambiar modelo
 
-Desde el panel: `Alt+Z` → pulsa el nombre del modelo junto a **OpenAssistant**
+Desde el panel: `Alt+Z` → **Configuración → Conversación → Modelo principal**
 → elige uno de la lista (o ajusta su nivel de esfuerzo con el selector al lado)
 → pulsa su nombre para aplicarlo. El daemon consulta `/api/model`, usa el
 esfuerzo guardado para ese modelo (o, por defecto, la variante de menor
@@ -241,8 +242,8 @@ proyecto, no solo del usuario.
 
 ### Modo pulsar para hablar (PTT)
 
-- Activar/desactivar: interruptor **Modo pulsar para hablar (Alt + |)** en el
-  panel (`Alt+Z`) o `openassistant toggle-ptt`. Se guarda en
+- Activar/desactivar: **Configuración → Voz y micrófono → Modo pulsar para hablar**
+  en el panel (`Alt+Z`) o `openassistant toggle-ptt`. Se guarda en
   `[voice] push_to_talk`.
 - Mientras el modo está activo, `mic_enabled` solo es `true` durante la
   pulsación de `Alt+|`; `VoiceEngine` no emite por VAD intermedio y transcribe
@@ -379,8 +380,8 @@ de elevación siguen en deny. Ninguna decisión destructiva se autoriza por voz.
 ### Editar el plugin Noctalia
 
 - `plugin/dots.luau`: círculos rojo/azul, spinner de trabajo y nombre del modelo.
-- `plugin/panel.luau`: panel Alt+Z, estado, permisos, selector de modelo,
-  interruptor PTT, historial, **Ver más** local y botones.
+- `plugin/panel.luau`: panel Alt+Z, estado, permisos, **Ver más** local y
+  **Configuración** (Conversación, Voz y micrófono, Aprendizaje y Atajos de teclado).
 - `plugin/bridge.luau`: SSE del daemon y estado compartido `oa`.
 - `plugin/lib/api.luau`: helper HTTP/SSE.
 
@@ -463,7 +464,8 @@ Checklist manual:
 - [ ] `Alt+N` interrumpe un prompt y reactiva el micrófono.
 - [ ] El botón **Ver más** de una respuesta recortada muestra `full_answer`
       localmente y **Ver menos** lo contrae, sin enviar `/explain`.
-- [ ] El botón **Historial** carga y muestra los mensajes de la conversación
+- [ ] **Configuración** agrupa las opciones y **Volver** conserva el borrador.
+- [ ] **Conversación → Historial** carga y muestra los mensajes de la conversación
       actual desde `GET /history` (sin razonamiento ni contexto inyectado).
 - [ ] El interruptor PTT del panel activa/desactiva el modo y persiste en
       `[voice] push_to_talk`.

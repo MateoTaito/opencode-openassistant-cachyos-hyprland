@@ -25,23 +25,20 @@ Probado en:
   - Junto a ellos se muestra el **nombre del modelo** que está usando OpenAssistant.
 - **Alt+X** activa/desactiva la captura de pantalla.
 - **Alt+Z** abre un panel pequeño arriba a la derecha para consultas de texto.
-  Junto a **OpenAssistant** se muestra el modelo actual; al pulsarlo se abre un
-  selector con favoritos (estrella) primero, **Modelos gratuitos**, **OpenCode
-  GO**, **OpenAI**, secciones desplegables, selector de nivel de esfuerzo por
-  modelo y **Agregar proveedores** al final.
+  Junto a **OpenAssistant** se muestra el modelo actual. El botón
+  **Configuración** reúne las opciones del panel en cuatro secciones.
 - **Alt+C** activa/desactiva el micrófono.
 - **Alt+V** desactiva las respuestas habladas; sigues pudiendo hablar y el
   asistente responde solo en el panel.
 - **Alt+B** reinicia el agente y borra el contexto de la conversación.
 - **Alt+N** interrumpe el prompt actual, detiene la voz y reactiva el micrófono.
-- **Modo pulsar para hablar (PTT)**: se activa o desactiva desde el interruptor
-  del panel (`Alt+Z`). Mientras está activo, el micrófono solo captura cuando
-  mantienes pulsado **Alt+|** y no envía ni responde nada hasta que sueltas las
-  teclas.
+- **Modo pulsar para hablar (PTT)**: se activa o desactiva en
+  **Configuración → Voz y micrófono**. Mientras está activo, el micrófono solo
+  captura cuando mantienes pulsado **Alt+|** y envía la consulta al soltar las teclas.
 - Mientras trabaja aparece un **spinner** junto a los puntos y el micrófono se
   pausa automáticamente para no capturar duplicados. Se reactiva al terminar.
 - Busca recuerdos y procedimientos locales antes de consultar al modelo.
-  Usa **Aprendizaje** en Alt+Z para enseñar una tarea o aprender de forma continua.
+  Usa **Configuración → Aprendizaje** para enseñar una tarea o aprender de forma continua.
   [Guía de aprendizaje, scripts, atascos y métricas](docs/LEARNING.md).
 - Modo ejecutivo: para una orden responde solo el resultado, sin narración ni
   ofertas; cierra con **“Cambio.”**.
@@ -59,12 +56,25 @@ Probado en:
   en segundo plano. Los scripts reutilizables se guardan en
   `~/.local/share/openassistant/scripts/`.
 
+## Panel de consulta
+
+Abre el panel con `Alt+Z` y pulsa **Configuración**. Usa **Volver** para
+regresar a la consulta sin perder lo que estabas escribiendo.
+
+| Sección | Opciones |
+|---|---|
+| Conversación | Modelo principal, nivel de esfuerzo, favoritos, proveedores, historial y nueva conversación (`Alt+B`). |
+| Voz y micrófono | Respuestas habladas (`Alt+V`), pulsar para hablar y transcripción con TinyASR o Whisper. |
+| Aprendizaje | Modo, modelo de aprendizaje y supervisor. |
+| Atajos de teclado | **Mostrar** u **Ocultar** los siete atajos configurados. |
+
+Los permisos, las preguntas pendientes y los atascos aparecen directamente,
+incluso si tienes abierta la configuración.
+
 ## Atajos
 
-Abre el panel con `Alt+Z` y pulsa **Macros**, junto a **Enviar**, para ver tus
-siete atajos y sus acciones. Pulsa **Macros** de nuevo para ocultar la lista.
-El panel muestra las combinaciones de la sección `[hotkeys]` de tu configuración;
-estos son los valores predeterminados:
+En **Configuración → Atajos de teclado → Mostrar** verás las combinaciones
+de la sección `[hotkeys]`. Estos son los valores predeterminados:
 
 | Atajo | Acción |
 |---|---|
@@ -74,10 +84,7 @@ estos son los valores predeterminados:
 | `Alt+V` | Respuestas habladas on/off; sigue escuchando y responde solo en texto |
 | `Alt+B` | Reinicia el agente y borra el contexto de la conversación |
 | `Alt+N` | Interrumpe el prompt actual y detiene la voz |
-| `Alt+|` | Mantener pulsado para hablar en modo PTT |
-
-El panel también incluye botones de volumen (voz/texto) y refresh (reiniciar
-contexto) equivalentes a `Alt+V` y `Alt+B`.
+| `Alt+\|` | Mantener pulsado para hablar en modo PTT |
 
 Si cambias los atajos en `~/.config/openassistant/config.toml`, vuelve a generar
 `~/.config/hypr/config/openassistant.lua` y recarga Hyprland para aplicarlos:
@@ -140,16 +147,18 @@ queda en el panel y se lee en voz alta.
 
 Si la respuesta se recorta para caber en el panel, pulsa **Ver más** para
 expandir el texto completo guardado localmente (no vuelve a consultar al
-modelo); **Ver menos** la vuelve a contraer. El botón **Historial** muestra los
+modelo); **Ver menos** la vuelve a contraer.
+**Configuración → Conversación → Historial** muestra los
 mensajes de usuario y asistente de la conversación actual, sin el contexto
 interno inyectado (aplicación activa, memoria, captura).
 
 ### TinyASR (experimental)
 
-Abre **Alt+Z** y activa **TinyASR (experimental)**. La primera vez se descarga el
-modelo del idioma de `voice.stt_language` y el detector de voz (unos 33 MiB en
-español). Puedes seguir usando Whisper mientras se prepara. Espera a que el
-panel muestre **En uso: TinyASR**. Apaga el mismo interruptor para volver a
+En **Configuración → Voz y micrófono**, activa **TinyASR (experimental)**.
+La primera vez se descargan el modelo del idioma de `voice.stt_language` y el
+detector de voz (unos 33 MiB en español). Puedes seguir usando Whisper mientras
+se prepara. Espera a que el panel muestre **En uso: TinyASR**.
+Apaga el mismo interruptor para volver a
 **Whisper**, el motor predeterminado.
 
 La elección se guarda en `[voice] stt_backend` y se aplica sin reiniciar la
@@ -161,7 +170,7 @@ la configuración.
 
 ### Modo pulsar para hablar
 
-En el panel (`Alt+Z`) hay un interruptor **Modo pulsar para hablar (Alt + |)**.
+En **Configuración → Voz y micrófono** encontrarás **Modo pulsar para hablar**.
 Al activarlo:
 
 - el micrófono queda apagado en reposo (el punto azul no está encendido);
@@ -196,7 +205,9 @@ secretos ni datos personales. Es una carpeta persistente (0700); se conserva al
 desinstalar sin `--purge` y se borra con `--purge`. Los scripts de un solo uso
 van en `/tmp` y se eliminan al terminar.
 
-Para cambiar de modelo, pulsa el nombre del modelo junto a **OpenAssistant**. El
+### Cambiar de modelo
+
+En **Configuración → Conversación**, pulsa el nombre del **Modelo principal**. El
 selector muestra primero **Favoritos**, luego **Modelos gratuitos** con todos
 los modelos Free, **OpenCode GO** y **OpenAI** (y los proveedores extra que
 agregues), y al final **Agregar proveedores**, que abre `opencode auth login` en
@@ -267,7 +278,7 @@ interrupt = "ALT+N"
 ptt = "ALT+|"
 ```
 
-Para cambiar de modelo puedes usar el selector del panel (`Alt+Z`) o editar el
+Para cambiar de modelo puedes usar el [selector del panel](#cambiar-de-modelo) o editar el
 archivo manualmente. Si lo editas a mano, aplica el cambio con:
 
 ```bash

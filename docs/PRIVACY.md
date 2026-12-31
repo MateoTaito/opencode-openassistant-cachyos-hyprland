@@ -65,7 +65,7 @@ El micrófono empieza activo (salvo que `voice.push_to_talk` esté activado):
 toda frase detectada se transcribe localmente y se envía al modelo. Mientras
 hay un prompt en curso se pausa automáticamente para evitar duplicados y se
 reactiva al terminar la respuesta y el TTS. Si no quieres escucha permanente,
-activa el modo push-to-talk desde el panel (`Alt+Z`), pon `push_to_talk = true`
+activa el modo pulsar para hablar en **Configuración → Voz y micrófono**, pon `push_to_talk = true`
 en `[voice]`, desactiva la voz con `enabled = false` o pulsa `Alt+C` al iniciar.
 En modo PTT el micrófono solo se abre mientras mantienes pulsado `Alt+|`.
 Durante un atasco, el dictado se añade al borrador. Detener guarda el texto

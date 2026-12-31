@@ -8,26 +8,30 @@ Este plugin aporta la interfaz de OpenAssistant dentro de Noctalia:
   tooltip.
 - `panel`: panel flotante arriba a la derecha para consultas de texto y
   permisos. Se abre con `Alt+Z` o con `noctalia msg panel-toggle
-  mateotaito/openassistant:panel`. Junto a **OpenAssistant** muestra el modelo
-  actual; al pulsarlo consulta `/models` y abre un selector con secciones
-  desplegables: **Favoritos** primero, luego **Modelos gratuitos** con todos
-  los modelos Free, **OpenCode GO**, **OpenAI** (y proveedores extra), una
-  estrella por modelo para marcar favoritos, un selector al lado
-  para elegir el nivel de esfuerzo y el botón **Agregar proveedores**, que abre
-  `opencode auth login` en una terminal. Al elegir un modelo envía
-  `POST /model` y se reinicia la conversación. **TinyASR (experimental)** cambia
-  la transcripción local mediante `POST /voice/stt` y muestra el motor activo.
-  Al apagarlo se vuelve a Whisper sin reiniciar la conversación. **Modo
-  pulsar para hablar (Alt + |)** activa/desactiva `POST /toggle-ptt`; en
-  modo PTT el micrófono solo captura mientras se mantiene pulsado `Alt+|`. El
-  botón **Historial** consulta `GET /history` y muestra la conversación actual.
+  mateotaito/openassistant:panel`. Muestra el modelo actual junto al nombre
+  del asistente. **Configuración** abre los ajustes y **Volver** conserva el borrador.
   Si una respuesta queda recortada, **Ver más** expande localmente
   `full_answer` sin pedir otra respuesta al modelo; **Ver menos** la contrae.
-  El botón **Macros**, junto a **Enviar**, muestra u oculta los atajos
-  configurados. El panel consulta al desplegar cada lista, por lo que el daemon
-  debe estar activo.
 - `bridge`: servicio sin interfaz que se suscribe al SSE del daemon local y
   comparte el estado `oa` con el widget y el panel.
+
+## Configuración del panel
+
+- **Conversación**: el nombre del modelo principal abre el selector (`GET /models`)
+  con favoritos, modelos gratuitos, proveedores y niveles de esfuerzo.
+  **Agregar proveedores** abre `opencode auth login` en una terminal.
+  Cambiar el modelo principal (`POST /model`) o pulsar **Nueva conversación**
+  reinicia el contexto. **Historial** consulta `GET /history`.
+- **Voz y micrófono**: activa las respuestas habladas (`POST /toggle-voice`)
+  y el modo pulsar para hablar (`POST /toggle-ptt`, mantén `Alt+|` para hablar).
+  **TinyASR (experimental)** cambia la transcripción local mediante
+  `POST /voice/stt` y muestra el motor activo. Al apagarlo se vuelve a Whisper.
+- **Aprendizaje**: cambia el modo, el modelo de aprendizaje o el supervisor
+  (`POST /learning`). Los modelos auxiliares pueden heredar el principal.
+- **Atajos de teclado**: **Mostrar** consulta `GET /hotkeys` y despliega
+  las combinaciones actuales. **Ocultar** vuelve a plegarlas.
+
+Los permisos, preguntas y atascos tienen prioridad sobre cualquier vista.
 
 ## Instalación
 

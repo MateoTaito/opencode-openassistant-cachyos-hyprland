@@ -88,7 +88,7 @@ La prueba muestra el error de descarga, idioma o carga sin tocar la elección
 guardada. Comprueba la conexión en la primera descarga y `voice.stt_language`
 (`es` para español). Si falta `tinyasr-kit`, sigue la
 [instalación manual](INSTALL.md#instalación-manual) y reinicia `openassistantd`.
-Para reintentar desde **Alt+Z**, apaga y enciende **TinyASR (experimental)**.
+En **Alt+Z → Configuración → Voz y micrófono**, apaga y enciende **TinyASR (experimental)**.
 Déjalo apagado si prefieres seguir con Whisper.
 
 ## Whisper no transcribe
@@ -123,8 +123,8 @@ openassistant speak "Prueba de voz"
 
 ## El modo pulsar para hablar (Alt+|) no activa el micrófono
 
-- Activa el interruptor **Modo pulsar para hablar (Alt + |)** en el panel
-  (`Alt+Z`) o inicia el daemon; el valor queda en `[voice] push_to_talk`.
+- Activa **Modo pulsar para hablar** en **Alt+Z → Configuración → Voz y micrófono**.
+  El valor queda en `[voice] push_to_talk`.
 - Comprueba que el bind se generó y está cargado:
 
 ```bash
