@@ -9,7 +9,11 @@
 
 OpenCode usa el proveedor configurado (`opencode-go` por defecto). El modelo
 `deepseek-v4.1-flash` procesa las imágenes y el texto en el servicio remoto del proveedor.
-Whisper y Piper se ejecutan **localmente**; el audio no sale del equipo.
+Whisper, TinyASR y Piper se ejecutan **localmente**; el audio no sale del equipo.
+Al preparar TinyASR por primera vez, `tinyasr-kit` descarga de Hugging Face el
+modelo del idioma configurado y Silero VAD. Comprueba las sumas SHA-256 de las
+descargas y guarda los modelos en `~/.local/share/openassistant/models/tinyasr/`.
+Desactivar TinyASR conserva esos archivos para poder reutilizarlos sin conexión.
 
 ## Qué se guarda
 

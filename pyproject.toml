@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "openassistant-cachyos"
-version = "0.1.31"
+version = "0.1.32"
 description = "Always-on OpenCode voice/vision assistant for CachyOS + Hyprland + Noctalia"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -20,6 +20,9 @@ voice = [
   "av>=18,<19",
   "numpy>=2,<3",
   "piper-tts>=1.8,<2",
+]
+tinyasr = [
+  "tinyasr-kit==0.1.0; sys_platform == 'linux' and (platform_machine == 'x86_64' or platform_machine == 'aarch64')",
 ]
 
 [project.scripts]

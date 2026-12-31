@@ -4,7 +4,7 @@ Asistente permanente construido sobre **OpenCode** con el modelo
 `opencode-go/deepseek-v4.1-flash#low`. DeepSeek V4.1 Flash no ofrece la
 variante `none`; `low` es la más baja disponible. Ve tu pantalla bajo demanda,
 escucha por el micrófono por defecto del sistema (o el nodo que indiques en
-`voice.mic_node`) y responde con voz local (Whisper + Piper).
+`voice.mic_node`), transcribe con Whisper o TinyASR y lee las respuestas con Piper.
 
 Probado en:
 
@@ -150,7 +150,20 @@ modelo); **Ver menos** la vuelve a contraer. El botón **Historial** muestra los
 mensajes de usuario y asistente de la conversación actual, sin el contexto
 interno inyectado (aplicación activa, memoria, captura).
 
-### Tareas largas y scripts reutilizables
+### TinyASR (experimental)
+
+Abre **Alt+Z** y activa **TinyASR (experimental)**. La primera vez se descarga el
+modelo del idioma de `voice.stt_language` y el detector de voz (unos 33 MiB en
+español). Puedes seguir usando Whisper mientras se prepara. Espera a que el
+panel muestre **En uso: TinyASR**. Apaga el mismo interruptor para volver a
+**Whisper**, el motor predeterminado.
+
+La elección se guarda en `[voice] stt_backend` y se aplica sin reiniciar la
+conversación. Funciona con el micrófono continuo y con pulsar para hablar.
+Para dictar, por ejemplo, 90 segundos seguidos, usa **Alt+|** en modo PTT.
+Si TinyASR falla, el panel avisa y OpenAssistant intenta usar Whisper.
+Puedes [probar los dos motores](docs/INSTALL.md#probar-tinyasr) sin cambiar
+la configuración.
 
 ### Modo pulsar para hablar
 
@@ -168,6 +181,8 @@ Al activarlo:
   pulsado **Alt+|** mientras dices “sí” o “no”.
 
 Al desactivar el interruptor se vuelve al micrófono siempre activo habitual.
+
+### Tareas largas y scripts reutilizables
 
 Para tareas que necesitan varios inputs o pasos encadenados, el agente:
 
@@ -304,7 +319,7 @@ respuestas habladas están activas (`Alt+V`). Responde “sí” o “no”.
   automáticamente y se reactiva al terminar. `Alt+C` lo apaga y el punto azul
   desaparece. En modo PTT solo se captura mientras mantienes `Alt+|`.
 - El punto rojo indica que la captura está habilitada; `Alt+X` la apaga.
-- Whisper y Piper corren localmente. Solo el texto (y la captura, si está
+- Whisper, TinyASR y Piper corren localmente. Solo el texto (y la captura, si está
   activa) se envía a OpenCode.
 - La memoria se guarda en `~/.local/state/openassistant/memory.json` (0600) y
   solo contiene referencias: apps, rutas y consultas. No guarda el contenido de
@@ -378,7 +393,7 @@ openassistant (CLI) ──HTTP/SSE──► openassistantd (Python, systemd --us
                                       │
                                       ├─ OpenCode (sesión oculta, deepseek-v4.1-flash#low)
                                       ├─ grim (captura)
-                                      ├─ parec → faster-whisper
+                                      ├─ parec → faster-whisper o TinyASR
                                       └─ piper → pw-play
         ▲
         │

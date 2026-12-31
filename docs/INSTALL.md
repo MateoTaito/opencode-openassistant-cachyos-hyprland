@@ -36,7 +36,7 @@ plugin, los binds, el servicio systemd y los modelos de voz.
 
 ```bash
 uv venv --python 3.12 ~/.local/share/openassistant/venv
-uv pip install --python ~/.local/share/openassistant/venv/bin/python -e '.[voice]'
+uv pip install --python ~/.local/share/openassistant/venv/bin/python --only-binary tinyasr-kit -e '.[voice,tinyasr]'
 mkdir -p ~/.local/bin
 for b in openassistant openassistantd openassistant-launch openassistant-screenshot; do
   ln -sf ~/.local/share/openassistant/venv/bin/$b ~/.local/bin/$b
@@ -102,8 +102,8 @@ systemctl --user enable --now openassistantd.service
 openassistant setup-voice
 ```
 
-Descarga `es_ES-davefx-medium` y el modelo Whisper `small` (unos 500 MB entre
-ambos) y hace una prueba Piper → Whisper.
+Descarga la voz de Piper y prueba el transcriptor configurado. Por defecto son
+`es_ES-davefx-medium` y Whisper `small` (unos 500 MB entre ambos).
 
 7. Verificación:
 
@@ -112,6 +112,34 @@ openassistant doctor
 openassistant status
 openassistant ask --wait "Responde solo: instalación correcta"
 ```
+
+## Probar TinyASR
+
+El instalador incluye `tinyasr-kit==0.1.0` en Linux x86_64 y aarch64 si hay
+un paquete binario compatible. Si no puede instalarlo, continúa con Whisper y
+Piper. Para omitir TinyASR en una instalación manual usa `-e '.[voice]'`.
+
+Desde **Alt+Z**, el interruptor **TinyASR (experimental)** prepara y selecciona
+el motor local. Para descargar o probar un motor sin seleccionarlo, usa:
+
+```bash
+openassistant setup-voice --backend tinyasr
+openassistant setup-voice --backend whisper
+```
+
+Estas pruebas generan una frase con Piper y la transcriben sin abrir el
+micrófono. `openassistant doctor` muestra el motor configurado y el activo.
+
+### Componentes y licencias
+
+- [tinyasr-kit](https://github.com/ahmetoner/tinyasr-kit) (MIT) incluye la
+  biblioteca [TinyASR](https://github.com/dkaraush/tinyasr) (Apache-2.0).
+  Las licencias se incluyen en el paquete binario.
+- Los [modelos de Telegram](https://huggingface.co/TelegramMessenger/TinyASR)
+  se descargan por separado (Apache-2.0). El proyecto indica que se entrenaron
+  principalmente con [YODAS v3](https://huggingface.co/datasets/espnet/yodas3)
+  de ESPnet (CC BY 3.0). El detector [Silero VAD](https://github.com/snakers4/silero-vad)
+  tiene licencia MIT.
 
 ## Arranque automático
 

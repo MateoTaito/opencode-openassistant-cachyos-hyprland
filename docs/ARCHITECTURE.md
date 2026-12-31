@@ -26,7 +26,7 @@ Alt+Z → panel Noctalia → POST /ask → cola del daemon
 ## Flujo de voz
 
 ```
-parec (micrófono configurado o por defecto) → VAD 30 ms → faster-whisper (es, int8)
+parec (micrófono configurado o por defecto) → VAD 30 ms o PTT → Whisper o TinyASR
               → POST /ask → OpenCode
               → Piper → pw-play (si Alt+V está en voz)
 ```
@@ -124,6 +124,7 @@ Endpoints:
 | POST | `/toggle-screen` | Punto rojo |
 | POST | `/toggle-mic` | Punto azul |
 | POST | `/toggle-voice` | Respuestas habladas on/off (Alt+V) |
+| POST | `/voice/stt` | Preparar y seleccionar `{"backend":"tinyasr"}` o `{"backend":"whisper"}` (202; estado por SSE) |
 | POST | `/toggle-ptt` | Activar/desactivar modo push-to-talk desde el panel |
 | POST | `/ptt-start` | Abrir micrófono al pulsar Alt+\| (solo en modo PTT) |
 | POST | `/ptt-stop` | Cerrar micrófono al soltar y transcribir el audio |
@@ -191,7 +192,18 @@ ejecuta después de archivar.
 
 ## Voz
 
-- `faster-whisper` modelo `small`, CPU, `int8`.
+- `voice.stt_backend` elige `whisper` (predeterminado; `faster-whisper` en CPU
+  `int8`, modelo `voice.stt_model`) o `tinyasr` (experimental). `stt.py` utiliza
+  el mismo audio mono a 16 kHz y `voice.stt_language` para ambos.
+- El cambio se prepara en segundo plano. TinyASR transcribe un segundo de
+  silencio para cargar y comprobar el modelo antes de guardar la preferencia.
+  Una transcripción ya iniciada termina con su motor original. Si TinyASR
+  lanza una excepción, se intenta transcribir el mismo audio una vez con
+  Whisper. El silencio o un resultado vacío se descartan.
+- `/state` y `/events` distinguen `stt_preference` (elección guardada),
+  `stt_backend` (motor activo), `stt_loading` (motor en preparación) y
+  `stt_error` (aviso). Volver a Whisper por un fallo mantiene la preferencia
+  para el próximo arranque; apagar el interruptor guarda `whisper`.
 - VAD por energía con umbral configurable (`vad_threshold`) y silencio de 700 ms.
 - Piper voz `es_ES-davefx-medium`; salida WAV temporal y `pw-play`.
 - El micrófono usa el source por defecto de PipeWire (`voice.mic_node = ""`);

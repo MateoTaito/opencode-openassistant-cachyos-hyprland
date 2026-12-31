@@ -34,6 +34,8 @@ enabled = true
 # Vacío = source por defecto del sistema; o el nombre exacto de `pactl list short sources`.
 mic_node = ""
 fallback_to_default = true
+# whisper (predeterminado) | tinyasr (experimental). stt_model solo afecta a Whisper.
+stt_backend = "whisper"
 stt_model = "small"
 stt_language = "es"
 tts_engine = "piper"

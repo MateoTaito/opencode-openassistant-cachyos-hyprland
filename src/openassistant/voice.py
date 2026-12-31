@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Awaitable, Callable
 
 from .config import Config
+from .stt import SpeechRecognizer
 
 LOG = logging.getLogger("openassistant.voice")
 
@@ -55,13 +56,16 @@ class VoiceEngine:
         cfg: Config,
         on_transcript: Callable[[str], Awaitable[None]],
         on_tts: Callable[[bool], Awaitable[None]] | None = None,
+        on_stt_fallback: Callable[[], None] | None = None,
     ) -> None:
         self.cfg = cfg
         self.on_transcript = on_transcript
         self.on_tts = on_tts
+        self.on_stt_fallback = on_stt_fallback
         self.available = False
         self.reason = ""
-        self._stt = None
+        self._stt: SpeechRecognizer | None = None
+        self._stt_lock = asyncio.Lock()
         self._capture: asyncio.subprocess.Process | None = None
         self._reader: asyncio.Task[None] | None = None
         self._mic_enabled = False
@@ -84,6 +88,38 @@ class VoiceEngine:
         self._piper_bin = Path(sys.executable).with_name("piper")
         self._play_bin = shutil.which("pw-play") or shutil.which("paplay") or shutil.which("aplay")
 
+    @property
+    def stt_backend(self) -> str:
+        return self._stt.backend if self._stt else ""
+
+    async def set_stt_backend(
+        self, backend: str, *, save: Callable[[str], Path] | None = None
+    ) -> None:
+        """El motor actual sigue disponible durante la descarga y la carga."""
+        async with self._stt_lock:
+            candidate = self._stt
+            if candidate is None or candidate.backend != backend:
+                candidate = await asyncio.to_thread(SpeechRecognizer, backend, self.cfg.voice)
+            if save is not None:
+                await asyncio.to_thread(save, backend)
+                self.cfg.voice.stt_backend = backend
+            self._stt = candidate
+            LOG.info("Motor de transcripción activo: %s", backend)
+
+    async def _fallback_to_whisper(self) -> None:
+        LOG.exception("TinyASR falló; intentando usar Whisper")
+        await self.set_stt_backend("whisper")
+        if self.on_stt_fallback and self.cfg.voice.stt_backend == "tinyasr":
+            self.on_stt_fallback()
+
+    async def _start_stt(self) -> None:
+        try:
+            await self.set_stt_backend(self.cfg.voice.stt_backend)
+        except Exception:
+            if self.cfg.voice.stt_backend != "tinyasr":
+                raise
+            await self._fallback_to_whisper()
+
     async def start(self) -> None:
         if not self.cfg.voice.enabled:
             self.reason = "voz desactivada en config"
@@ -98,23 +134,15 @@ class VoiceEngine:
             self.reason = "falta pw-play/paplay/aplay"
             LOG.warning(self.reason)
         try:
-            from faster_whisper import WhisperModel
-
-            LOG.info("Cargando Whisper %s (int8, cpu)", self.cfg.voice.stt_model)
-            self._stt = await asyncio.to_thread(
-                WhisperModel,
-                self.cfg.voice.stt_model,
-                device="cpu",
-                compute_type="int8",
-            )
+            await self._start_stt()
         except Exception as exc:
-            self.reason = f"no se pudo cargar Whisper: {exc}"
-            LOG.exception("Whisper no disponible")
+            self.reason = f"no se pudo cargar el motor de transcripción: {exc}"
+            LOG.exception("Transcripción no disponible")
             self._stt = None
         self.available = self._stt is not None and self._piper_model.exists() and self._piper_bin.exists() and self._play_bin is not None
         if self.available:
             self.reason = ""
-            LOG.info("Voz disponible: Whisper + Piper")
+            LOG.info("Voz disponible: %s + Piper", self.stt_backend)
         else:
             LOG.warning("Voz no disponible: %s", self.reason)
 
@@ -306,25 +334,24 @@ class VoiceEngine:
                 except Exception:
                     pass
 
-    def _transcribe_sync(self, pcm: bytes) -> str:
-        if self._stt is None:
+    async def _transcribe(self, pcm: bytes) -> str:
+        # Una transcripción en curso conserva su motor aunque se cambie desde el panel.
+        stt = self._stt
+        if stt is None:
             return ""
-        import numpy as np
-
-        audio = np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768.0
-        segments, _info = self._stt.transcribe(
-            audio,
-            language=self.cfg.voice.stt_language,
-            beam_size=1,
-            vad_filter=True,
-            condition_on_previous_text=False,
-        )
-        text = " ".join(segment.text.strip() for segment in segments).strip()
-        return text
+        try:
+            return await asyncio.to_thread(stt.transcribe, pcm)
+        except Exception:
+            if stt.backend != "tinyasr":
+                raise
+            if self._stt is stt:
+                await self._fallback_to_whisper()
+            # Reintentar el mismo audio una vez, antes de emitir ningún texto.
+            return await asyncio.to_thread(self._stt.transcribe, pcm)
 
     async def _transcribe_and_emit(self, pcm: bytes) -> None:
         try:
-            text = await asyncio.to_thread(self._transcribe_sync, pcm)
+            text = await self._transcribe(pcm)
         except Exception:
             LOG.exception("Error transcribiendo")
             return

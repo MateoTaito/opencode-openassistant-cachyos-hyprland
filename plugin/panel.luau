@@ -78,6 +78,10 @@ local function state_signature()
     tostring(state.voice_reply_enabled),
     tostring(state.voice_online),
     tostring(state.ptt_enabled),
+    tostring(state.stt_preference),
+    tostring(state.stt_backend),
+    tostring(state.stt_loading),
+    tostring(state.stt_error),
     tostring(state.model or ""),
     tostring(state.model_name or ""),
     tostring(permission and (permission.id or true) or false),
@@ -549,6 +553,27 @@ render = function()
   end
 
   if not model_picker_open then
+    local preparing = (state.stt_loading or "") ~= ""
+    local engine = state.stt_backend == "tinyasr" and "TinyASR" or "Whisper"
+    local stt_status = state.voice_online and ("En uso: " .. engine) or "Voz no disponible"
+    if preparing then
+      stt_status = state.stt_loading == "tinyasr" and "Preparando TinyASR…" or "Cargando Whisper…"
+    end
+    table.insert(body, ui.row({ gap = 8, align = "center" }, {
+      ui.label({ text = "TinyASR (experimental)", fontSize = 12, color = "on_surface", flexGrow = 1 }),
+      ui.label({ text = stt_status, fontSize = 12, color = "on_surface_variant" }),
+      ui.toggle({
+        key = "tinyasr-toggle",
+        checked = state.stt_preference == "tinyasr",
+        enabled = state.online == true and state.voice_online == true and not preparing,
+        tooltip = "Transcripción local. La primera activación descarga el modelo del idioma. Apaga para usar Whisper.",
+        onChange = "onToggleTinyASR",
+      }),
+    }))
+    if (state.stt_error or "") ~= "" then
+      table.insert(body, ui.label({ text = state.stt_error, fontSize = 12, color = "error" }))
+    end
+
     table.insert(body, ui.row({ gap = 8, align = "center" }, {
       ui.label({
         text = state.ptt_enabled and "Mantén Alt + | para hablar" or "Modo pulsar para hablar (Alt + |)",
@@ -975,6 +1000,30 @@ function onToggleVoice()
       render()
     end
   end)
+end
+
+function onToggleTinyASR(value)
+  if (state.stt_loading or "") ~= "" or not state.voice_online then
+    return
+  end
+  local backend = tostring(value) == "true" and "tinyasr" or "whisper"
+  state.stt_loading = backend
+  state.stt_error = ""
+  render()
+  local accepted = api.post("/voice/stt", { backend = backend }, function(res)
+    if not res or not res.ok then
+      state.stt_loading = ""
+      state.stt_error = api.error_text(res) or "No se pudo cambiar la transcripción."
+      render()
+      return
+    end
+    refresh_state()
+  end)
+  if not accepted and state.stt_loading == backend then
+    state.stt_loading = ""
+    state.stt_error = "No se pudo contactar con el daemon."
+    render()
+  end
 end
 
 function onTogglePtt(value)

@@ -15,8 +15,10 @@ Este plugin aporta la interfaz de OpenAssistant dentro de Noctalia:
   estrella por modelo para marcar favoritos, un selector al lado
   para elegir el nivel de esfuerzo y el botón **Agregar proveedores**, que abre
   `opencode auth login` en una terminal. Al elegir un modelo envía
-  `POST /model` y se reinicia la conversación. Incluye un interruptor **Modo
-  pulsar para hablar (Alt + |)** que activa/desactiva `POST /toggle-ptt`; en
+  `POST /model` y se reinicia la conversación. **TinyASR (experimental)** cambia
+  la transcripción local mediante `POST /voice/stt` y muestra el motor activo.
+  Al apagarlo se vuelve a Whisper sin reiniciar la conversación. **Modo
+  pulsar para hablar (Alt + |)** activa/desactiva `POST /toggle-ptt`; en
   modo PTT el micrófono solo captura mientras se mantiene pulsado `Alt+|`. El
   botón **Historial** consulta `GET /history` y muestra la conversación actual.
   Si una respuesta queda recortada, **Ver más** expande localmente

@@ -14,6 +14,10 @@ class State:
     mic_enabled: bool = False
     voice_online: bool = False
     voice_reply_enabled: bool = True
+    stt_preference: str = "whisper"
+    stt_backend: str = ""
+    stt_loading: str = ""
+    stt_error: str = ""
     ptt_enabled: bool = False
     busy: bool = False
     working: bool = False

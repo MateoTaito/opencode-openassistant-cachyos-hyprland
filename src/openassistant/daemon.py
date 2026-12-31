@@ -20,10 +20,12 @@ from .config import (
     CONFIG_PATH,
     Config,
     RUNTIME_DIR,
+    STT_BACKENDS,
     ensure_dirs,
     load_config,
     write_model_config,
     write_voice_push_to_talk,
+    write_voice_stt_backend,
 )
 from .history import build_history
 from .memory import MemoryStore, extract_memories_from_messages, extract_paths_from_text, is_action_prompt
@@ -218,6 +220,7 @@ class Assistant:
         self.state = State(
             screen_enabled=cfg.screen.enabled and cfg.screen.mode != "off",
             mic_enabled=False,
+            stt_preference=cfg.voice.stt_backend,
             ptt_enabled=bool(cfg.voice.push_to_talk),
             model=cfg.assistant.model,
             model_name=fallback_model_name(cfg.assistant.model),
@@ -253,6 +256,7 @@ class Assistant:
         self._turn_prompt = ""
         self._config_mtime = self._read_config_mtime()
         self.voice: VoiceEngine | None = None
+        self._stt_task: asyncio.Task[None] | None = None
         self.memory = MemoryStore(max_entries=cfg.memory.max_entries)
         self.notes = NotesStore()
         self._pending_stale: list[Task] = []
@@ -513,8 +517,9 @@ class Assistant:
         await self._refresh_model_name()
         await self._reject_stale_permissions()
         if self.cfg.voice.enabled:
-            self.voice = VoiceEngine(self.cfg, self._on_transcript, self._on_tts)
+            self.voice = VoiceEngine(self.cfg, self._on_transcript, self._on_tts, self._on_stt_fallback)
             await self.voice.start()
+            self.state.stt_backend = self.voice.stt_backend
             self.state.voice_online = self.voice.available
             if self.voice.available:
                 if self.state.ptt_enabled:
@@ -532,6 +537,9 @@ class Assistant:
 
     async def stop(self) -> None:
         self._stopping = True
+        if self._stt_task is not None:
+            self._stt_task.cancel()
+            await asyncio.gather(self._stt_task, return_exceptions=True)
         # Primero cortamos el micrófono: es el proceso hijo que no debe quedar
         # vivo si systemd termina el daemon.
         if self.voice is not None:
@@ -1063,6 +1071,46 @@ class Assistant:
         self._publish_state()
         return self.state.voice_reply_enabled
 
+    def _on_stt_fallback(self) -> None:
+        self.state.stt_backend = "whisper"
+        self.state.stt_error = "TinyASR falló. Se está usando Whisper."
+        self._publish_state()
+
+    def request_stt_backend(self, backend: str) -> None:
+        if backend not in STT_BACKENDS:
+            raise ValueError("Se esperaba whisper o tinyasr.")
+        if self.voice is None or not self.voice.available:
+            raise RuntimeError("Voz no disponible. Ejecuta openassistant setup-voice.")
+        if self.state.stt_loading:
+            raise RuntimeError("Ya se está preparando un motor de transcripción.")
+        self.state.stt_loading = backend
+        self.state.stt_error = ""
+        self._publish_state()
+        # La primera descarga puede durar más que la petición HTTP de Noctalia.
+        self._stt_task = asyncio.create_task(self._switch_stt(backend))
+
+    async def _switch_stt(self, backend: str) -> None:
+        assert self.voice is not None
+        try:
+            await self.voice.set_stt_backend(
+                backend, save=lambda name: write_voice_stt_backend(name, CONFIG_PATH)
+            )
+            self.cfg.voice.stt_backend = backend
+            self._config_mtime = self._read_config_mtime()
+            self.state.stt_preference = backend
+        except ModuleNotFoundError as exc:
+            LOG.exception("Falta una dependencia del motor %s", backend)
+            package = "tinyasr-kit" if exc.name == "tinyasr_kit" else exc.name
+            self.state.stt_error = f"Falta {package}. Revisa la instalación de voz."
+        except Exception:
+            LOG.exception("No se pudo activar o guardar %s", backend)
+            name = "TinyASR" if backend == "tinyasr" else "Whisper"
+            self.state.stt_error = f"No se pudo activar {name}. Prueba: openassistant setup-voice --backend {backend}"
+        finally:
+            self.state.stt_backend = self.voice.stt_backend
+            self.state.stt_loading = ""
+            self._publish_state()
+
     async def _transcribe_ptt(self, pcm: bytes) -> None:
         if self.voice is None:
             return
@@ -1481,6 +1529,21 @@ def make_app(assistant: Assistant, token: str) -> web.Application:
         enabled = await assistant.toggle_ptt()
         return web.json_response({"ok": True, "ptt_enabled": enabled})
 
+    async def select_stt(request: web.Request) -> web.Response:
+        try:
+            body = await request.json()
+        except ValueError:
+            raise web.HTTPBadRequest(text="JSON inválido.")
+        if not isinstance(body, dict) or not isinstance(body.get("backend"), str):
+            raise web.HTTPBadRequest(text="Falta el motor de transcripción.")
+        try:
+            assistant.request_stt_backend(body["backend"])
+        except ValueError as exc:
+            raise web.HTTPBadRequest(text=str(exc))
+        except RuntimeError as exc:
+            raise web.HTTPConflict(text=str(exc))
+        return web.json_response({"ok": True, "stt_loading": body["backend"]}, status=202)
+
     async def ptt_start(_: web.Request) -> web.Response:
         started = await assistant.ptt_start()
         return web.json_response(
@@ -1553,6 +1616,7 @@ def make_app(assistant: Assistant, token: str) -> web.Application:
     app.router.add_post("/toggle-mic", toggle_mic)
     app.router.add_post("/toggle-voice", toggle_voice)
     app.router.add_post("/toggle-ptt", toggle_ptt)
+    app.router.add_post("/voice/stt", select_stt)
     app.router.add_post("/ptt-start", ptt_start)
     app.router.add_post("/ptt-stop", ptt_stop)
     app.router.add_post("/reset", reset_session)

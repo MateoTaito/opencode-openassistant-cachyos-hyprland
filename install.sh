@@ -32,7 +32,7 @@ usage() {
   cat <<EOF
 Uso: ./install.sh [opciones]
 
-  --skip-voice       No instala Whisper/Piper ni activa el micrófono.
+  --skip-voice       No instala los motores de voz ni activa el micrófono.
   --skip-packages    No intenta instalar paquetes del sistema con pacman.
   --skip-bar         No modifica la barra de Noctalia; muéstrala a mano.
   -h, --help         Muestra esta ayuda.
@@ -95,7 +95,10 @@ fi
 if [ "$SKIP_VOICE" -eq 1 ]; then
   uv pip install --python "$VENV/bin/python" -e "$REPO_DIR"
 else
-  uv pip install --python "$VENV/bin/python" -e "$REPO_DIR[voice]"
+  if ! uv pip install --python "$VENV/bin/python" --only-binary tinyasr-kit -e "$REPO_DIR[voice,tinyasr]"; then
+    warn "No se pudo instalar la voz con TinyASR experimental. Reintento con Whisper y Piper."
+    uv pip install --python "$VENV/bin/python" -e "$REPO_DIR[voice]"
+  fi
 fi
 
 for bin in openassistant openassistantd openassistant-launch openassistant-screenshot; do
@@ -195,7 +198,7 @@ systemctl --user enable openassistantd.service
 systemctl --user restart openassistantd.service
 
 if [ "$SKIP_VOICE" -eq 0 ]; then
-  info "Preparando voz local (Whisper + Piper)"
+  info "Preparando voz local"
   "$BIN_DIR/openassistant" setup-voice || warn "La voz no quedó lista; revisa 'openassistant doctor'."
   systemctl --user restart openassistantd.service
 fi

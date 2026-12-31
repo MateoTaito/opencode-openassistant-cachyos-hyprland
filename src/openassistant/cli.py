@@ -16,10 +16,12 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-from .config import CONFIG_PATH, RUNTIME_DIR, load_config
+from . import __version__
+from .config import CONFIG_PATH, RUNTIME_DIR, STT_BACKENDS, load_config
 from .ideas import IdeaStore
 from .memory import KINDS, MemoryStore
 from .notes import AmbiguousTask, NotesStore, TaskNotFound
+from .stt import SpeechRecognizer
 
 PLUGIN_ID = "mateotaito/openassistant"
 PLUGIN_DIR = Path.home() / ".local" / "share" / "noctalia" / "plugins" / "openassistant"
@@ -175,29 +177,30 @@ def cmd_setup_voice(args: argparse.Namespace) -> int:
     if not piper.exists():
         print("Falta el binario piper. Instala con: uv pip install piper-tts", file=sys.stderr)
         return 1
-    print("Cargando Whisper (puede descargar el modelo la primera vez)...")
+    backend = args.backend or cfg.voice.stt_backend
+    print(f"Cargando {backend} (puede descargar el modelo la primera vez)...")
     try:
-        from faster_whisper import WhisperModel
-
-        model = WhisperModel(cfg.voice.stt_model, device="cpu", compute_type="int8")
+        model = SpeechRecognizer(backend, cfg.voice)
     except Exception as exc:
-        print(f"No se pudo cargar Whisper: {exc}", file=sys.stderr)
+        print(f"No se pudo cargar {backend}: {exc}", file=sys.stderr)
         return 1
     phrase = "Hola, esta es una prueba de voz de OpenAssistant."
-    wav_path = Path(tempfile.gettempdir()) / "openassistant-voice-test.wav"
-    result = subprocess.run(
-        [str(piper), "-m", str(onnx), "-f", str(wav_path)],
-        input=phrase.encode(),
-        capture_output=True,
-        timeout=120,
-    )
-    if result.returncode != 0:
-        print(f"Piper falló: {result.stderr.decode(errors='replace')[:500]}", file=sys.stderr)
+    with tempfile.TemporaryDirectory(prefix="openassistant-voice-") as directory:
+        wav_path = Path(directory) / "test.wav"
+        result = subprocess.run(
+            [str(piper), "-m", str(onnx), "-f", str(wav_path)],
+            input=phrase.encode(),
+            capture_output=True,
+            timeout=120,
+        )
+        if result.returncode != 0:
+            print(f"Piper falló: {result.stderr.decode(errors='replace')[:500]}", file=sys.stderr)
+            return 1
+        transcript = model.transcribe(wav_path)
+    if not transcript:
+        print(f"{backend} devolvió una transcripción vacía.", file=sys.stderr)
         return 1
-    segments, info = model.transcribe(str(wav_path), language=cfg.voice.stt_language, beam_size=1, vad_filter=True)
-    transcript = " ".join(segment.text.strip() for segment in segments).strip()
-    wav_path.unlink(missing_ok=True)
-    print(f"Idioma: {info.language} ({info.language_probability:.2f})")
+    print(f"Idioma: {cfg.voice.stt_language}")
     print(f"Transcripción de la prueba: {transcript}")
     print("Voz y STT listos.")
     return 0
@@ -489,9 +492,11 @@ def cmd_doctor(_: argparse.Namespace) -> int:
         _check("OpenCode", False, "opencode no está en PATH ni en ~/.opencode/bin")
         fail()
 
+    state = {}
     try:
         info = bridge_info()
         health = api("GET", "/health")
+        state = api("GET", "/state").get("data", {})
         _check("Daemon", bool(health.get("ok")), str(info.get("url", "")))
     except Exception as exc:
         _check("Daemon", False, str(exc))
@@ -598,6 +603,20 @@ def cmd_doctor(_: argparse.Namespace) -> int:
 
     try:
         cfg = load_config()
+        if cfg.voice.enabled:
+            tiny_installed = importlib.util.find_spec("tinyasr_kit") is not None
+            if tiny_installed:
+                _check("TinyASR experimental", True, "tinyasr-kit")
+            elif cfg.voice.stt_backend == "tinyasr":
+                _check("TinyASR experimental", False, "falta tinyasr-kit en el venv", warn=True)
+                warn()
+            else:
+                print("TinyASR experimental: opcional, sin instalar.")
+            active = state.get("stt_backend") or "no disponible"
+            print(f"Transcripción: configurado={cfg.voice.stt_backend}, activo={active}")
+            if state.get("stt_error"):
+                _check("Transcripción", False, state["stt_error"], warn=True)
+                warn()
         if shutil.which("pactl"):
             result = _run(["pactl", "list", "short", "sources"])
             sources = result.stdout
@@ -624,7 +643,7 @@ def cmd_doctor(_: argparse.Namespace) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="openassistant", description="OpenAssistant para CachyOS + Hyprland")
-    parser.add_argument("--version", action="version", version="openassistant 0.1.31")
+    parser.add_argument("--version", action="version", version=f"openassistant {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
 
     p = sub.add_parser("status", help="Muestra el estado del daemon")
@@ -667,6 +686,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("setup-voice", help="Descarga y prueba los modelos de voz")
     p.add_argument("--voice", default=None, help="Nombre de voz Piper (ej. es_ES-davefx-medium)")
+    p.add_argument("--backend", choices=STT_BACKENDS, help="Prueba este motor sin cambiar la preferencia")
     p.set_defaults(func=cmd_setup_voice)
 
     p = sub.add_parser("memory", help="Gestiona la memoria de acciones y rutas")

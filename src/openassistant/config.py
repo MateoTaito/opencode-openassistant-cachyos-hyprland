@@ -3,12 +3,14 @@ from __future__ import annotations
 import os
 import re
 import tempfile
+import threading
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 HOME = Path.home()
+STT_BACKENDS = ("whisper", "tinyasr")
 CONFIG_PATH = Path(
     os.environ.get("OPENASSISTANT_CONFIG", HOME / ".config" / "openassistant" / "config.toml")
 ).expanduser()
@@ -78,6 +80,7 @@ class VoiceConfig:
     enabled: bool = False
     mic_node: str = ""
     fallback_to_default: bool = True
+    stt_backend: str = "whisper"
     stt_model: str = "small"
     stt_language: str = "es"
     tts_engine: str = "piper"
@@ -181,6 +184,7 @@ DEFAULTS: dict[str, Any] = {
         "enabled": False,
         "mic_node": "",
         "fallback_to_default": True,
+        "stt_backend": "whisper",
         "stt_model": "small",
         "stt_language": "es",
         "tts_engine": "piper",
@@ -238,6 +242,8 @@ def load_config(path: Path | None = None) -> Config:
         raise ValueError("screen.capture must be 'all' or 'focused'")
     if not (0 <= cfg.screen.quality <= 100):
         raise ValueError("screen.quality must be 0..100")
+    if cfg.voice.stt_backend not in STT_BACKENDS:
+        raise ValueError("voice.stt_backend must be 'whisper' or 'tinyasr'")
     if cfg.notes.stale_days < 1:
         raise ValueError("notes.stale_days must be >= 1")
     return cfg
@@ -247,12 +253,21 @@ _MODEL_VALUE_RE = re.compile(
     r"^[A-Za-z0-9._-]+/[A-Za-z0-9._:-]+(?:#[A-Za-z0-9._-]+)?$"
 )
 _SECTION_RE = re.compile(r"^\s*\[\s*([^\[\]]+?)\s*\]\s*(?:#.*)?$")
+_CONFIG_WRITE_LOCK = threading.Lock()
 
 
 def _write_config_scalar(
     target_section: str, key: str, literal: str, path: Path | None = None
 ) -> Path:
     """Actualiza una clave de una sección de config.toml conservando el resto."""
+    # Los cambios de modelo, PTT y transcripción pueden terminar en hilos distintos.
+    with _CONFIG_WRITE_LOCK:
+        return _replace_config_scalar(target_section, key, literal, path)
+
+
+def _replace_config_scalar(
+    target_section: str, key: str, literal: str, path: Path | None
+) -> Path:
     config_path = (path or CONFIG_PATH).expanduser()
     try:
         text = config_path.read_text()
@@ -320,6 +335,12 @@ def write_voice_push_to_talk(enabled: bool, path: Path | None = None) -> Path:
     return _write_config_scalar("voice", "push_to_talk", literal, path)
 
 
+def write_voice_stt_backend(backend: str, path: Path | None = None) -> Path:
+    if backend not in STT_BACKENDS:
+        raise ValueError("Motor de transcripción inválido")
+    return _write_config_scalar("voice", "stt_backend", f'"{backend}"', path)
+
+
 def ensure_dirs() -> None:
     STATE_DIR.mkdir(parents=True, exist_ok=True)
     RUNTIME_DIR.mkdir(parents=True, exist_ok=True)
@@ -370,6 +391,8 @@ enabled = true
 # Vacío = source por defecto del sistema; o el nombre exacto de `pactl list short sources`.
 mic_node = ""
 fallback_to_default = true
+# whisper (predeterminado) | tinyasr (experimental). stt_model solo afecta a Whisper.
+stt_backend = "whisper"
 stt_model = "small"
 stt_language = "es"
 tts_engine = "piper"

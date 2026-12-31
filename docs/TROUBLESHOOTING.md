@@ -77,10 +77,24 @@ parec --format=s16le --rate=16000 --channels=1 --latency-msec=30 >/dev/null
 - Si el punto azul está apagado, pulsa `Alt+C`.
 - Revisa que `parec` esté corriendo: `pgrep -af parec`.
 
+## TinyASR no se activa o el panel indica «En uso: Whisper»
+
+```bash
+openassistant doctor
+openassistant setup-voice --backend tinyasr
+```
+
+La prueba muestra el error de descarga, idioma o carga sin tocar la elección
+guardada. Comprueba la conexión en la primera descarga y `voice.stt_language`
+(`es` para español). Si falta `tinyasr-kit`, sigue la
+[instalación manual](INSTALL.md#instalación-manual) y reinicia `openassistantd`.
+Para reintentar desde **Alt+Z**, apaga y enciende **TinyASR (experimental)**.
+Déjalo apagado si prefieres seguir con Whisper.
+
 ## Whisper no transcribe
 
 ```bash
-openassistant setup-voice
+openassistant setup-voice --backend whisper
 ```
 
 - El modelo `small` se descarga la primera vez (~500 MB).
