@@ -10,7 +10,7 @@ import shutil
 import subprocess
 import time
 from pathlib import Path
-from typing import Any, AsyncIterator
+from typing import Any, AsyncIterator, Awaitable, Callable
 
 import aiohttp
 
@@ -75,11 +75,19 @@ class OpenCodeError(RuntimeError):
 
 
 class OpenCodeClient:
-    def __init__(self, model: tuple[str, str, str | None], agent: str, workdir: Path, session_title: str) -> None:
+    def __init__(
+        self,
+        model: tuple[str, str, str | None],
+        agent: str,
+        workdir: Path,
+        session_title: str,
+        on_session_reset: Callable[[str, str], Awaitable[Any]] | None = None,
+    ) -> None:
         self.provider_id, self.model_id, self.variant = model
         self.agent = agent
         self.workdir = workdir
         self.session_title = session_title
+        self._on_session_reset = on_session_reset
         self.url = ""
         self.password = ""
         self._session: aiohttp.ClientSession | None = None
@@ -245,6 +253,11 @@ class OpenCodeClient:
                     )
                     old_session = self.session_id
                     self.session_id = ""
+                    if self._on_session_reset is not None:
+                        try:
+                            await self._on_session_reset(old_session, "Cambio de modelo")
+                        except Exception:
+                            LOG.exception("No se pudo archivar la sesión anterior")
                     try:
                         await self.request("DELETE", f"/api/session/{old_session}", timeout=20)
                     except Exception:
@@ -291,14 +304,19 @@ class OpenCodeClient:
             body["files"] = files
         return await self.request("POST", f"/api/session/{self.session_id}/prompt", body, timeout=30)
 
-    async def messages(self, limit: int = 20) -> list[dict[str, Any]]:
+    async def session_messages(self, session_id: str, limit: int = 20) -> list[dict[str, Any]]:
+        if not session_id:
+            return []
         response = await self.request(
             "GET",
-            f"/api/session/{self.session_id}/message?order=desc&limit={limit}",
+            f"/api/session/{session_id}/message?order=desc&limit={limit}",
             timeout=20,
         )
         data = response.get("data", response) if isinstance(response, dict) else response
         return data if isinstance(data, list) else []
+
+    async def messages(self, limit: int = 20) -> list[dict[str, Any]]:
+        return await self.session_messages(self.session_id, limit=limit)
 
     @staticmethod
     def message_text(message: dict[str, Any]) -> str:

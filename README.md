@@ -313,6 +313,11 @@ respuestas habladas están activas (`Alt+V`). Responde “sí” o “no”.
   (0600). Es un documento local, no se sube al repo.
 - La libreta de ideas se guarda en `~/.local/state/openassistant/libreta.md`
   (0600), también local y fuera del repo.
+- Al reiniciar el contexto (`Alt+B`, cambio de modelo o interrupción de
+  emergencia), la conversación anterior se archiva como Markdown en
+  `~/.local/state/openassistant/past_sesions/` (0700). Cada archivo (0600) lleva
+  el tema como título, fecha y hora de inicio y fin, duración, motivo, resumen
+  de peticiones/resultados/herramientas y la transcripción limpia.
 - Los scripts reutilizables se guardan en
   `~/.local/share/openassistant/scripts/` (0700). El agente no debe guardar
   secretos ni datos personales ahí; revisa su contenido antes de compartirlos.

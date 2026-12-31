@@ -15,8 +15,13 @@ Whisper y Piper se ejecutan **localmente**; el audio no sale del equipo.
 
 - Capturas: `/tmp/openassistant/screen-*.jpg`, borradas al terminar la consulta.
 - Audio: nunca se guarda; se procesa en memoria.
-- Historial de OpenCode: la sesión oculta conserva los mensajes en la base de
-  datos local de OpenCode (igual que cualquier sesión).
+- Historial de OpenCode: la sesión oculta conserva los mensajes actuales en la
+  base de datos local de OpenCode (igual que cualquier sesión).
+- Sesiones anteriores: al reiniciar el contexto (`Alt+B`, cambio de modelo o
+  interrupción de emergencia), la conversación se guarda en
+  `~/.local/state/openassistant/past_sesions/` (0700) como Markdown (0600) con
+  título, fecha, hora, duración, resumen y transcripción. No se sube al repo y
+  se borra con `uninstall.sh --purge` o eliminando la carpeta.
 - Logs: journal del servicio; no incluyen audio. Las transcripciones se registran
   a nivel INFO en el journal (`Transcripción: ...`). Si no quieres eso, sube el
   nivel de log o desactiva la voz.
@@ -41,7 +46,7 @@ Whisper y Piper se ejecutan **localmente**; el audio no sale del equipo.
 | Rojo | `Alt+X` | Deja de adjuntar capturas. El modelo no ve la pantalla. |
 | Azul | `Alt+C` | Detiene `parec`; no se transcribe ni se envía voz. |
 | Voz | `Alt+V` | Desactiva el TTS; el micrófono sigue activo y responde en texto. |
-| Contexto | `Alt+B` | Borra la sesión y crea una nueva sin historial. |
+| Contexto | `Alt+B` | Archiva la conversación en `past_sesions/` y crea una sesión nueva sin contexto. |
 
 El micrófono empieza activo (salvo que `voice.push_to_talk` esté activado):
 toda frase detectada se transcribe localmente y se envía al modelo. Mientras

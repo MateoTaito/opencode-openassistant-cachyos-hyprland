@@ -164,6 +164,24 @@ razonamiento, herramientas ni contexto inyectado). **Ver más** expande
   generales reutilizables se guardan en `~/.local/share/openassistant/scripts/`
   (0700, persistente; se conserva al desinstalar salvo `--purge`).
 
+## Historial de sesiones reiniciadas
+
+Antes de borrar la sesión anterior por cualquier reinicio de contexto (`Alt+B`,
+cambio de modelo desde el panel o la configuración, o interrupción de
+emergencia), el daemon pide sus mensajes a OpenCode y los guarda en
+`~/.local/state/openassistant/past_sesions/` (0700) como un `.md` (0600) por
+conversación:
+
+- Nombre `<fecha>-<tema>.md`, con el tema sacado de la primera petición.
+- Prefacio con inicio, fin, duración, número de mensajes, sesión y motivo.
+- Resumen por intercambio (petición, resultado y herramientas usadas).
+- Transcripción limpia de usuario y asistente, sin contexto inyectado ni
+  razonamiento.
+
+Las sesiones vacías no generan archivo. Si falla el archivado, el reinicio
+continúa y solo se registra un aviso en el log. `DELETE /api/session/{id}` se
+ejecuta después de archivar.
+
 ## Captura
 
 - `grim -t jpeg -q 85` captura todos los monitores o solo el enfocado.

@@ -38,6 +38,7 @@ from .models import (
 )
 from .notes import NotesStore, Task
 from .opencode import OpenCodeClient, OpenCodeError, launch_provider_login
+from .past_sessions import archive_session
 from .screenshot import capture_screen, cleanup_screenshots, prompt_with_context
 from .state import EventBus, State
 from .voice import VoiceEngine, _strip_accents
@@ -222,7 +223,14 @@ class Assistant:
             model_name=fallback_model_name(cfg.assistant.model),
         )
         self.bus = EventBus()
-        self.client = OpenCodeClient(cfg.model, cfg.assistant.agent, cfg.workdir, cfg.assistant.session_title)
+        self.client = OpenCodeClient(
+            cfg.model,
+            cfg.assistant.agent,
+            cfg.workdir,
+            cfg.assistant.session_title,
+            on_session_reset=self._archive_session,
+        )
+        self._archived_sessions: set[str] = set()
         self.queue: asyncio.Queue[tuple[str, bool]] = asyncio.Queue(maxsize=cfg.assistant.queue_size)
         self._worker: asyncio.Task[None] | None = None
         self._events: asyncio.Task[None] | None = None
@@ -292,7 +300,7 @@ class Assistant:
             if during_turn:
                 await self._recreate_session_for_model()
             else:
-                await self.reset_session()
+                await self.reset_session("Cambio de modelo en la configuración")
                 self.state.error = "Modelo actualizado; contexto reiniciado."
                 self._publish_state()
         else:
@@ -445,7 +453,7 @@ class Assistant:
         self.state.model_name = choice["label"]
         await asyncio.to_thread(self._update_agent_file, new_cfg.assistant.model, new_cfg.assistant.steps)
         await asyncio.to_thread(OpenCodeClient.reload_config)
-        await self.reset_session()
+        await self.reset_session("Cambio de modelo")
         if not self.state.error:
             self.state.answer = f"Modelo cambiado a {choice['label']}. Contexto reiniciado."
         self._publish_state()
@@ -956,9 +964,33 @@ class Assistant:
         self._publish_state()
         await self._resume_mic_if_idle()
 
+    async def _archive_session(self, session_id: str, reason: str) -> Path | None:
+        if not session_id or session_id in self._archived_sessions:
+            return None
+        try:
+            raw = await self.client.session_messages(session_id, limit=500)
+        except Exception as exc:
+            LOG.warning("No se pudieron leer los mensajes de %s para archivarlos: %s", session_id, exc)
+            return None
+        try:
+            path = await asyncio.to_thread(
+                archive_session,
+                raw,
+                session_id=session_id,
+                reason=reason,
+            )
+        except Exception:
+            LOG.exception("No se pudo archivar la sesión %s", session_id)
+            return None
+        if path is not None:
+            self._archived_sessions.add(session_id)
+            LOG.info("Sesión %s archivada en %s", session_id, path)
+        return path
+
     async def _recreate_session_for_model(self) -> None:
         old_session = self.client.session_id
         if old_session:
+            await self._archive_session(old_session, "Cambio de modelo")
             try:
                 await self.client.request("DELETE", f"/api/session/{old_session}", timeout=20)
             except Exception as exc:
@@ -1131,8 +1163,8 @@ class Assistant:
     async def toggle_ptt(self) -> bool:
         return await self.set_ptt_enabled(not self.state.ptt_enabled)
 
-    async def reset_session(self) -> str:
-        LOG.info("Reiniciando la sesión de OpenCode")
+    async def reset_session(self, reason: str = "Reinicio de contexto") -> str:
+        LOG.info("Reiniciando la sesión de OpenCode (%s)", reason)
         if self.voice is not None:
             await self.voice.stop_speaking()
         await self._cancel_ptt()
@@ -1161,6 +1193,7 @@ class Assistant:
                 self.queue.task_done()
         old_session = self.client.session_id
         if old_session:
+            await self._archive_session(old_session, reason)
             try:
                 await self.client.request("DELETE", f"/api/session/{old_session}", timeout=20)
             except Exception as exc:
@@ -1284,7 +1317,7 @@ class Assistant:
             await asyncio.sleep(0.1)
         if self.state.busy or self.state.working:
             LOG.warning("OpenCode no confirmó la interrupción; reiniciando la sesión")
-            await self.reset_session()
+            await self.reset_session("Interrupción de emergencia")
             self.state.error = "Prompt interrumpido; contexto reiniciado."
             self._publish_state()
         else:
@@ -1459,7 +1492,7 @@ def make_app(assistant: Assistant, token: str) -> web.Application:
         return web.json_response({"ok": True, "mic_enabled": assistant.state.mic_enabled})
 
     async def reset_session(_: web.Request) -> web.Response:
-        session_id = await assistant.reset_session()
+        session_id = await assistant.reset_session("Reinicio manual (Alt+B)")
         return web.json_response({"ok": True, "session_id": session_id})
 
     async def permission(request: web.Request) -> web.Response:

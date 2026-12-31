@@ -21,6 +21,9 @@ RUNTIME_DIR = Path(
 SCRIPTS_DIR = Path(
     os.environ.get("OPENASSISTANT_SCRIPTS_DIR", HOME / ".local" / "share" / "openassistant" / "scripts")
 ).expanduser()
+PAST_SESSIONS_DIR = Path(
+    os.environ.get("OPENASSISTANT_PAST_SESSIONS_DIR", STATE_DIR / "past_sesions")
+).expanduser()
 
 
 def _expand(path: str | Path) -> Path:
@@ -321,10 +324,12 @@ def ensure_dirs() -> None:
     STATE_DIR.mkdir(parents=True, exist_ok=True)
     RUNTIME_DIR.mkdir(parents=True, exist_ok=True)
     SCRIPTS_DIR.mkdir(parents=True, exist_ok=True)
+    PAST_SESSIONS_DIR.mkdir(parents=True, exist_ok=True)
     try:
         os.chmod(STATE_DIR, 0o700)
         os.chmod(RUNTIME_DIR, 0o700)
         os.chmod(SCRIPTS_DIR, 0o700)
+        os.chmod(PAST_SESSIONS_DIR, 0o700)
     except OSError:
         pass
 
