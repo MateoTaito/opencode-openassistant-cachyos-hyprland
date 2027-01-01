@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 import json
 import logging
 import os
@@ -308,8 +309,8 @@ class OpenCodeClient:
             body["files"] = files
         return await self.request("POST", f"/api/session/{self.session_id}/prompt", body, timeout=30)
 
-    async def advise(self, role: str, model: str, prompt: str) -> dict[str, Any]:
-        """One transient generation, no tools, parent, screenshots or previous turns."""
+    async def temporary(self, role: str, model: str, *, execute: bool = False) -> OpenCodeClient:
+        """Share the HTTP transport, never the primary session ID or its saved file."""
         name, _, variant = model.partition("#")
         provider, ident = name.split("/", 1)
         ref = {"providerID": provider, "id": ident}
@@ -322,7 +323,8 @@ class OpenCodeClient:
                 "title": f"OpenAssistant · {role}",
                 "model": ref,
                 "location": {"directory": str(self.workdir)},
-                "permissions": [{"action": "*", "resource": "*", "effect": "deny"}],
+                **({"agent": self.agent} if execute else
+                   {"permissions": [{"action": "*", "resource": "*", "effect": "deny"}]}),
                 "metadata": {"openassistant_role": role},
             },
         )
@@ -331,15 +333,36 @@ class OpenCodeClient:
             raise ValueError("Sesión auxiliar inválida")
         try:
             await self.request("PATCH", f"/api/session/{sid}", {"archived": True})
+        except BaseException:
+            await self.request("DELETE", f"/api/session/{sid}", timeout=10)
+            raise
+        client = copy.copy(self)
+        client.session_id = sid
+        client.set_model((provider, ident, variant or None))
+        return client
+
+    async def discard(self, temporary: OpenCodeClient) -> None:
+        sid = temporary.session_id
+        if not sid.startswith("ses_") or sid == self.session_id:
+            raise ValueError("Sesión auxiliar inválida")
+        try:
+            await self.request("DELETE", f"/api/session/{sid}", timeout=10)
+        except Exception:
+            LOG.warning("No se pudo limpiar una sesión auxiliar")
+
+    async def advise(self, role: str, model: str, prompt: str, files=None) -> dict[str, Any]:
+        """One transient generation without tools or previous turns."""
+        temporary = await self.temporary(role, model)
+        try:
+            body = {"prompt": prompt}
+            if files:
+                body["files"] = files
             response = await self.request(
-                "POST", f"/api/session/{sid}/generate", {"prompt": prompt}, timeout=90
+                "POST", f"/api/session/{temporary.session_id}/generate", body, timeout=90
             )
             return response["data"]
         finally:
-            try:
-                await self.request("DELETE", f"/api/session/{sid}", timeout=10)
-            except Exception:
-                LOG.warning("No se pudo limpiar una sesión auxiliar")
+            await self.discard(temporary)
 
     async def session_messages(self, session_id: str, limit: int | None = 20) -> list[dict[str, Any]]:
         if not session_id:

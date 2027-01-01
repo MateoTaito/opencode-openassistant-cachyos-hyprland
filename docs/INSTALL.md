@@ -28,7 +28,9 @@ cd opencode-openassistant-cachyos-hyprland
 El script pide `sudo` solo si faltan paquetes del sistema. Después crea el
 entorno en `~/.local/share/openassistant/venv` y la carpeta de scripts
 reutilizables en `~/.local/share/openassistant/scripts`, instala el agente, el
-plugin, los binds, el servicio systemd y los modelos de voz.
+plugin, los binds, el servicio systemd y los modelos de voz. Para la
+automatización web descarga el Firefox de Playwright en la caché del usuario.
+Si falla la descarga puedes usar las demás funciones y reintentarla después.
 
 ## Instalación manual
 
@@ -37,6 +39,7 @@ plugin, los binds, el servicio systemd y los modelos de voz.
 ```bash
 uv venv --python 3.12 ~/.local/share/openassistant/venv
 uv pip install --python ~/.local/share/openassistant/venv/bin/python --only-binary tinyasr-kit -e '.[voice,tinyasr]'
+~/.local/share/openassistant/venv/bin/python -m playwright install firefox
 mkdir -p ~/.local/bin
 for b in openassistant openassistantd openassistant-launch openassistant-screenshot; do
   ln -sf ~/.local/share/openassistant/venv/bin/$b ~/.local/bin/$b

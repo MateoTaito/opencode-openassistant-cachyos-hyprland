@@ -20,15 +20,24 @@ admite su propia variante. Cambiar los auxiliares conserva la conversación.
 openassistant learning mode once        # off | once | continuous
 openassistant learning model ""         # heredar
 openassistant learning supervisor ""    # heredar
+openassistant learning supervisor_mode resolve  # advise | resolve | replace
 openassistant metrics --days 7
+openassistant observations
 ```
 
 La configuración persiste en `[learning]` de `~/.config/openassistant/config.toml`.
 Los modelos usan `proveedor/modelo#variante`. El aprendizaje requiere
 `memory.enabled` y `memory.auto_save`. Cambiar el modo afecta a tareas futuras;
-un análisis ya iniciado puede terminar. Se omiten tareas detenidas o fallidas.
-El aprendizaje y la supervisión usan sesiones temporales separadas, sin
-herramientas. Revisa [qué recibe cada proveedor](PRIVACY.md).
+un análisis ya iniciado puede terminar. La consolidación y el asesor usan
+sesiones temporales sin herramientas. Revisa [qué recibe cada proveedor](PRIVACY.md).
+
+Con aprendizaje habilitado, los fallos, cancelaciones y resultados parciales
+dejan una observación local pendiente de validación. `openassistant observations`
+muestra las 20 últimas de los últimos 90 días: categoría, resultado, acciones,
+etapa, hitos y códigos de error. No contienen comandos, páginas, imágenes ni
+aclaraciones. Las futuras tareas de web y ajedrez pueden recibir los códigos
+recientes de su categoría. Estas observaciones no activan procedimientos ni
+se envían a consolidar. `openassistant memory clear --yes` las elimina.
 
 ## Qué se reutiliza
 
@@ -68,18 +77,31 @@ Sin evidencia, se informa al agente de la incertidumbre para que la explique.
 
 ## Si se atasca
 
-Al detectar dos fallos seguidos, una repetición sin avance, un límite o un
+Al detectar dos fallos equivalentes, una repetición sin avance, un límite o un
 bloqueo comunicado por el agente, se abre el panel. Muestra petición, motivo,
 número de intentos y resultados recientes. Escribe varias líneas o dicta
 con el micrófono habitual (en PTT, `Alt+|`). El dictado solo rellena el campo.
 
-- **Llamar al supervisor**: consulta una vez al modelo elegido, incluso con
-  aprendizaje apagado. Recibe la petición, los últimos intentos y aclaraciones.
-  La recomendación no concede permisos. Si falla, vuelves a decidir.
-- **Seguir intentando (+4)**: pide otra estrategia con hasta cuatro intentos
-  adicionales. Un nuevo bloqueo puede detener el turno antes.
+- **Llamar al supervisor**: funciona incluso con aprendizaje apagado. Recibe la
+  petición, etapa, intentos, errores, presupuesto y aclaraciones. Con el punto
+  rojo activo puedes adjuntar una captura nueva para esa intervención. El
+  supervisor no recibe automáticamente las capturas anteriores.
+- **Seguir intentando**: pide otra estrategia al modelo principal. Conserva los
+  avances y el presupuesto disponible. El máximo de acciones y el reloj de la
+  tarea se comparten entre modelos. Al alcanzar el máximo solo puedes detenerla.
 - **Detener**: guarda la nota en el historial local y cancela esa tarea,
   sin enviarla al supervisor ni al aprendizaje. `Alt+N` también vacía la cola.
+
+En **Configuración → Aprendizaje → Intervención del supervisor**:
+
+| Modo | Comportamiento |
+|---|---|
+| Asesor | Propone una alternativa sin herramientas. El modelo principal la evalúa. |
+| Resolutivo (inicial) | Utiliza las herramientas del mismo agente y devuelve un resumen al principal tras comprobar un avance. |
+| Sustitución completa | Asume la tarea hasta terminarla o encontrar otro bloqueo. La respuesta queda en el historial de la conversación original. |
+
+El panel indica quién ejecuta. Las autorizaciones se mantienen dentro de sus
+límites originales. Un error del supervisor vuelve al panel para decidir.
 
 ## Revisar los scripts privados
 

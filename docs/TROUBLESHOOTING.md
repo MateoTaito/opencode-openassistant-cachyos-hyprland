@@ -164,13 +164,24 @@ opencode reload
 ```
 
 No lo subas sin control: más pasos implican más latencia, coste y riesgo de
-bucles. El daemon tiene además `response_timeout_s = 300`.
+bucles. El daemon tiene además `response_timeout_s = 300` por respuesta.
+El presupuesto de etapa se renueva si la tarea avanza. En **Configuración →
+Seguridad y permisos** ajusta los máximos globales (`max_actions = 160`,
+`task_timeout_s = 1200`), que incluyen las intervenciones.
 
 Si quieres guardar un script útil para futuras tareas, sus indicaciones lo
 mandan a `~/.local/share/openassistant/scripts/`; los de un solo uso deben
-quedar en `/tmp` y borrarse al terminar. Si detectas scripts o procesos
+quedar en el directorio temporal de la tarea. Si detectas scripts o procesos
 temporales huérfanos, revisa `/tmp/openassistant`, `/tmp/opencode` y
 `ps -ef | grep -E 'python|bash'` antes de borrar.
+
+## Firefox no abre o no verifica el tablero
+
+Ejecuta `openassistant doctor`. Si falta el navegador, instala la versión
+asociada al paquete con `~/.local/share/openassistant/venv/bin/python -m playwright install firefox`.
+El controlador requiere la página de bots, invitado y blancas. Si la interfaz
+cambia o el tablero no coincide, detén la tarea. Con aprendizaje activo,
+`openassistant observations` muestra las causas recientes.
 
 ## El spinner no desaparece
 

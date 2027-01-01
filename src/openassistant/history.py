@@ -11,6 +11,8 @@ _CONTEXT_HEADERS = (
     "Aclaración de:",
     "Procedimientos disponibles",
     "Coincidencias ambiguas:",
+    "Diagnóstico local pendiente:",
+    "Navegador integrado:",
 )
 
 

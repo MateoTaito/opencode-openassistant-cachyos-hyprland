@@ -56,6 +56,8 @@ class AssistantConfig:
     session_title: str = "OpenAssistant"
     steps: int = 24
     response_timeout_s: int = 300
+    max_actions: int = 160
+    task_timeout_s: int = 1200
     queue_size: int = 4
 
 
@@ -111,6 +113,12 @@ class LearningConfig:
     mode: str = "off"
     model: str = ""
     supervisor: str = ""
+    supervisor_mode: str = "resolve"
+
+
+@dataclass(slots=True)
+class SecurityConfig:
+    task_permissions: bool = True
 
 
 @dataclass(slots=True)
@@ -144,6 +152,7 @@ class Config:
     voice: VoiceConfig = field(default_factory=VoiceConfig)
     memory: MemoryConfig = field(default_factory=MemoryConfig)
     learning: LearningConfig = field(default_factory=LearningConfig)
+    security: SecurityConfig = field(default_factory=SecurityConfig)
     notes: NotesConfig = field(default_factory=NotesConfig)
     privacy: PrivacyConfig = field(default_factory=PrivacyConfig)
     hotkeys: HotkeysConfig = field(default_factory=HotkeysConfig)
@@ -177,6 +186,8 @@ DEFAULTS: dict[str, Any] = {
         "session_title": "OpenAssistant",
         "steps": 24,
         "response_timeout_s": 300,
+        "max_actions": 160,
+        "task_timeout_s": 1200,
         "queue_size": 4,
     },
     "server": {"host": "127.0.0.1", "port": 8765},
@@ -213,7 +224,8 @@ DEFAULTS: dict[str, Any] = {
         "max_entries": 200,
         "context_entries": 4,
     },
-    "learning": {"mode": "off", "model": "", "supervisor": ""},
+    "learning": {"mode": "off", "model": "", "supervisor": "", "supervisor_mode": "resolve"},
+    "security": {"task_permissions": True},
     "notes": {"enabled": True, "stale_days": 3},
     "privacy": {"log_prompts": False, "keep_audio": False},
     "hotkeys": {
@@ -242,6 +254,7 @@ def load_config(path: Path | None = None) -> Config:
         voice=VoiceConfig(**data["voice"]),
         memory=MemoryConfig(**data["memory"]),
         learning=LearningConfig(**data["learning"]),
+        security=SecurityConfig(**data["security"]),
         notes=NotesConfig(**data["notes"]),
         privacy=PrivacyConfig(**data["privacy"]),
         hotkeys=HotkeysConfig(**data["hotkeys"]),
@@ -254,8 +267,13 @@ def load_config(path: Path | None = None) -> Config:
         raise ValueError("screen.quality must be 0..100")
     if cfg.voice.stt_backend not in STT_BACKENDS:
         raise ValueError("voice.stt_backend must be 'whisper' or 'tinyasr'")
-    for key in ("mode", "model", "supervisor"):
+    for key in ("mode", "model", "supervisor", "supervisor_mode"):
         validate_learning(key, getattr(cfg.learning, key))
+    if type(cfg.security.task_permissions) is not bool:
+        raise ValueError("security.task_permissions debe ser booleano")
+    for value in (cfg.assistant.max_actions, cfg.assistant.task_timeout_s, cfg.assistant.steps):
+        if type(value) is not int or value < 1:
+            raise ValueError("Límites de tarea inválidos")
     if cfg.memory.context_entries < 0 or cfg.memory.max_entries < 1:
         raise ValueError("Límites de memoria inválidos")
     if cfg.notes.stale_days < 1:
@@ -271,11 +289,14 @@ _CONFIG_WRITE_LOCK = threading.Lock()
 
 
 def validate_learning(key: str, value: str) -> None:
-    if not isinstance(value, str) or key not in {"mode", "model", "supervisor"}:
+    if not isinstance(value, str) or key not in {"mode", "model", "supervisor", "supervisor_mode"}:
         raise ValueError("Ajuste de aprendizaje inválido")
     if key == "mode":
         if value not in ("off", "once", "continuous"):
             raise ValueError("Usa off, once o continuous")
+    elif key == "supervisor_mode":
+        if value not in ("advise", "resolve", "replace"):
+            raise ValueError("Usa advise, resolve o replace")
     elif value and not _MODEL_VALUE_RE.fullmatch(value):
         raise ValueError("Modelo inválido")
 
@@ -283,6 +304,19 @@ def validate_learning(key: str, value: str) -> None:
 def write_learning(key: str, value: str, path: Path | None = None) -> Path:
     validate_learning(key, value)
     return _write_config_scalar("learning", key, f'"{value}"', path)
+
+
+def write_task_permissions(value: bool, path: Path | None = None) -> Path:
+    if type(value) is not bool:
+        raise ValueError("Se esperaba un valor booleano")
+    return _write_config_scalar("security", "task_permissions", str(value).lower(), path)
+
+
+def write_task_limit(key: str, value: int, path: Path | None = None) -> Path:
+    maxima = {"max_actions": 500, "task_timeout_s": 7200}
+    if key not in maxima or type(value) is not int or not 1 <= value <= maxima[key]:
+        raise ValueError("Límite de tarea inválido")
+    return _write_config_scalar("assistant", key, str(value), path)
 
 
 def _write_config_scalar(
@@ -399,6 +433,8 @@ end_marker = "Cambio."
 session_title = "OpenAssistant"
 steps = 24
 response_timeout_s = 300
+max_actions = 160
+task_timeout_s = 1200
 queue_size = 4
 
 [server]
@@ -444,6 +480,10 @@ context_entries = 4
 mode = "off"
 model = ""
 supervisor = ""
+supervisor_mode = "resolve"
+
+[security]
+task_permissions = true
 
 [privacy]
 log_prompts = false

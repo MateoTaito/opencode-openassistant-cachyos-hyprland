@@ -4,6 +4,7 @@ import argparse
 import importlib.util
 from dataclasses import asdict
 import json
+import os
 import re
 import shlex
 import shutil
@@ -253,6 +254,11 @@ def cmd_scripts(args: argparse.Namespace) -> int:
 
 def cmd_metrics(args: argparse.Namespace) -> int:
     print(json.dumps(report(MemoryStore(), args.days), indent=2, ensure_ascii=False))
+    return 0
+
+
+def cmd_observations(_: argparse.Namespace) -> int:
+    print(json.dumps(MemoryStore().observations(), indent=2, ensure_ascii=False))
     return 0
 
 
@@ -526,6 +532,17 @@ def cmd_doctor(_: argparse.Namespace) -> int:
         _check("OpenCode", False, "opencode no está en PATH ni en ~/.opencode/bin")
         fail()
 
+    try:
+        from playwright.sync_api import sync_playwright
+
+        with sync_playwright() as driver:
+            firefox = os.access(driver.firefox.executable_path, os.X_OK)
+    except Exception:
+        firefox = False
+    _check("Firefox de Playwright", firefox, "" if firefox else "ejecuta python -m playwright install firefox en el venv", warn=True)
+    if not firefox:
+        warn()
+
     state = {}
     try:
         info = bridge_info()
@@ -732,8 +749,10 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("metrics", help="Informe local por modelo y procedimiento")
     p.add_argument("--days", type=int, default=7)
     p.set_defaults(func=cmd_metrics)
+    p = sub.add_parser("observations", help="Diagnóstico local de tareas fallidas o detenidas")
+    p.set_defaults(func=cmd_observations)
     p = sub.add_parser("learning", help="Cambiar modo o modelos auxiliares")
-    p.add_argument("key", choices=["mode", "model", "supervisor"])
+    p.add_argument("key", choices=["mode", "model", "supervisor", "supervisor_mode"])
     p.add_argument("value")
     p.set_defaults(func=cmd_learning)
     p = sub.add_parser("scripts", help="Revisar y activar procedimientos privados")

@@ -26,7 +26,7 @@ Probado en:
 - **Alt+X** activa/desactiva la captura de pantalla.
 - **Alt+Z** abre un panel pequeño arriba a la derecha para consultas de texto.
   Junto a **OpenAssistant** se muestra el modelo actual. El botón
-  **Configuración** reúne las opciones del panel en cuatro secciones.
+  **Configuración** reúne las opciones del panel en cinco secciones.
 - **Alt+C** activa/desactiva el micrófono.
 - **Alt+V** desactiva las respuestas habladas; sigues pudiendo hablar y el
   asistente responde solo en el panel.
@@ -65,7 +65,8 @@ regresar a la consulta sin perder lo que estabas escribiendo.
 |---|---|
 | Conversación | Modelo principal, nivel de esfuerzo, favoritos, proveedores, historial y nueva conversación (`Alt+B`). |
 | Voz y micrófono | Respuestas habladas (`Alt+V`), pulsar para hablar y transcripción con TinyASR o Whisper. |
-| Aprendizaje | Modo, modelo de aprendizaje y supervisor. |
+| Aprendizaje | Modo, modelo de aprendizaje, supervisor y tipo de intervención. |
+| Seguridad y permisos | Límites de acciones y tiempo por tarea, y permisos temporales. |
 | Atajos de teclado | **Mostrar** u **Ocultar** los siete atajos configurados. |
 
 Los permisos, las preguntas pendientes y los atascos aparecen directamente,
@@ -194,16 +195,37 @@ Para tareas que necesitan varios inputs o pasos encadenados, el agente:
 - puede ejecutar procedimientos validados con parámetros;
 - evita `while True`, reintentos ilimitados, `nohup`, `&` y procesos sin
   supervisión;
-- limpia scripts temporales, capturas, procesos y entornos de `/tmp` al
-  terminar o al bloquearse;
+- al terminar o cancelar, cierra su Firefox y limpia el perfil, las capturas
+  temporales y el directorio que creó para la tarea;
 - no afirma que terminó algo sin verificar el resultado;
-- si se atasca, ofrece supervisor, cuatro intentos adicionales o detener.
+- si se atasca, ofrece supervisor, cambio de estrategia o detener.
+
+Cada avance comprobado permite continuar por etapas. El máximo predeterminado
+es de 160 acciones y 20 minutos por tarea, incluidas pausas, reintentos e
+intervenciones del supervisor. Cámbialo en **Configuración → Seguridad y permisos**.
+El modo **Resolutivo** permite al supervisor actuar y devolver el control al
+principal. También puedes usarlo como **Asesor** o elegir **Sustitución completa**.
+Consulta [supervisión y aprendizaje](docs/LEARNING.md).
 
 Los **scripts reutilizables a nivel general** (no los de una sola tarea) se
 guardan en `~/.local/share/openassistant/scripts/` con nombre claro y sin
 secretos ni datos personales. Es una carpeta persistente (0700); se conserva al
 desinstalar sin `--purge` y se borra con `--purge`. Los scripts de un solo uso
-van en `/tmp` y se eliminan al terminar.
+van en el directorio privado de la tarea y se eliminan al terminar.
+
+### Firefox y ajedrez
+
+El instalador descarga Firefox para Playwright. Al pedir una interacción web,
+OpenAssistant puede abrir una ventana visible con un perfil nuevo, consultar
+el texto y los controles de la página, pulsar, rellenar y verificar resultados.
+El perfil se descarta al finalizar. Las páginas públicas deben usar HTTPS.
+
+Ejemplo: «Juega una partida de ajedrez contra el bot de Chess.com en Firefox».
+En el panel, **Durante esta tarea** cubre todas las jugadas de esa partida.
+**Permitir una vez** requiere confirmar cada jugada por separado. El controlador
+solo juega en la página de bots, como invitado con blancas frente al bot
+predeterminado. Calcula jugadas sencillas localmente y contrasta el tablero con
+las reglas de ajedrez. Si cambia el sitio o la posición no coincide, se detiene.
 
 ### Cambiar de modelo
 
@@ -304,6 +326,10 @@ El agente `openassistant` usa el sistema de permisos de OpenCode V2:
   las denegaciones de elevación de privilegios.
 - Los cierres y operaciones destructivas requieren confirmación en el panel.
   Revisa el destino y el comando completo: un shell autorizado actúa como tu usuario.
+- Las solicitudes simultáneas se muestran en orden. **Durante esta tarea**
+  solo se ofrece para consultar la URL indicada o jugar una partida contra el bot.
+  Puedes desactivarlo en **Seguridad y permisos**. Los clics y formularios
+  de otras webs se confirman individualmente.
 
 ## Privacidad
 

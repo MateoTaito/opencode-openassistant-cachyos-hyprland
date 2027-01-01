@@ -67,7 +67,9 @@ bucle de eco. Al terminar, vuelve a escuchar.
 - Se usa la API local del servicio OpenCode ya existente. El daemon descubre la
   URL con `opencode service status` y usa la contraseña de
   `~/.config/opencode/service.json` (Basic auth).
-- El evento SSE global se filtra por `sessionID`.
+- El evento SSE global se filtra por `sessionID` del ejecutor activo. Una
+  intervención ejecutora usa una sesión temporal del mismo agente y comparte
+  el transporte HTTP. La referencia persistente sigue apuntando al principal.
 
 ## Permisos
 
@@ -80,10 +82,17 @@ El agente declara una lista ordenada de reglas V2:
 - `subagent` y `question`: `deny` (las preguntas se hacen en texto plano).
 
 Cuando una regla da `ask`, OpenCode emite `permission.asked` por SSE. El daemon
-lo publica al panel con la operación y sus recursos y solo acepta:
+mantiene una cola ordenada por ID de solicitud y publica la primera al panel.
+Solo acepta para OpenCode:
 
 - `once` → permitir esta vez;
 - `reject` → rechazar y detener la operación.
+
+La decisión local `task` se admite únicamente para capacidades creadas por el
+controlador de Firefox: inspección de una URL exacta o una partida concreta
+contra el bot. Se revocan al terminar o desactivar la opción. No se envía
+`always` a OpenCode. Al interrumpir una ejecución se retiran los permisos
+pendientes antes del siguiente prompt.
 
 ## Estado y bridge local
 
@@ -121,9 +130,11 @@ Endpoints:
 | POST | `/ptt-start` | Abrir micrófono al pulsar Alt+\| (solo en modo PTT) |
 | POST | `/ptt-stop` | Cerrar micrófono al soltar y transcribir el audio |
 | POST | `/reset` | Nueva sesión sin contexto (Alt+B) |
-| POST | `/permission` | Resolver permiso |
-| POST | `/learning` | Cambiar `mode`, `model` o `supervisor` |
-| POST | `/stall` | `id`, `choice` y `context` opcional |
+| POST | `/permission` | `id` y `decision` (`once`, `reject` o `task` para capacidades acotadas) |
+| POST | `/security` | `task_permissions` booleano; revoca las autorizaciones temporales |
+| POST | `/limits` | `key` (`max_actions` o `task_timeout_s`) y `value` entero para nuevas tareas |
+| POST | `/learning` | Cambiar `mode`, `model`, `supervisor` o `supervisor_mode` |
+| POST | `/stall` | `id`, `choice`, `context` opcional y `screenshot` opcional para supervisión |
 | POST | `/stale` | Confirmar o rechazar la eliminación de tareas por `id` |
 | POST | `/speak` | Probar TTS |
 | POST | `/interrupt` | Interrumpir |
@@ -157,7 +168,20 @@ razonamiento, herramientas ni contexto inyectado). **Ver más** expande
   razonamiento (`</think>`, `</thinking>`, `</reasoning>`) y elimina avisos
   `MAXIMUM STEPS REACHED`. Si no queda texto útil y había un aviso de límite,
   usa un mensaje limpio de bloqueo.
-- Los scripts de un solo uso van en `/tmp` y se limpian al terminar. Los scripts
+- El daemon renueva el margen de `steps` ante una salida nueva de herramienta,
+  una verificación del navegador o un procedimiento comprobado. Un límite
+  de pasos de OpenCode permite continuar automáticamente si hubo avances.
+  `max_actions` y `task_timeout_s` limitan el conjunto. Cada jugada propia
+  consume una acción; las comprobaciones del DOM tienen esperas acotadas.
+- `{"oa":"browser","action":"bot"}` inicia una partida contra el ordenador
+  en un Firefox de Playwright. Se comprueban URL, invitado, rival, orientación,
+  piezas y legalidad. Las interacciones web generales usan índices de controles
+  inspeccionados. El modelo no elige selectores ni inyecta JavaScript.
+- `{"oa":"scratch"}` crea un directorio privado `task-*` en el estado local
+  para scripts de un solo uso y registros. El daemon elimina esa carpeta,
+  cierra el navegador que lanzó y descarta las sesiones auxiliares al finalizar,
+  también tras una cancelación. Las acciones externas arbitrarias del shell
+  quedan fuera de esa gestión. Los scripts
   generales reutilizables se guardan en `~/.local/share/openassistant/scripts/`
   (0700, persistente; se conserva al desinstalar salvo `--purge`).
 

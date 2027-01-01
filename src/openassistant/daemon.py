@@ -27,6 +27,8 @@ from .config import (
     write_voice_push_to_talk,
     write_voice_stt_backend,
     write_learning,
+    write_task_permissions,
+    write_task_limit,
 )
 from .history import build_history
 from .learning import environment, learning_command
@@ -45,7 +47,7 @@ from .models import (
 from .notes import NotesStore, Task
 from .opencode import OpenCodeClient, OpenCodeError, launch_provider_login
 from .past_sessions import archive_session
-from .screenshot import capture_screen, cleanup_screenshots
+from .screenshot import capture_for_turn, capture_screen, cleanup_screenshots
 from .state import EventBus, State
 from .voice import VoiceEngine, _strip_accents
 
@@ -231,6 +233,10 @@ class Assistant:
             learning_mode=cfg.learning.mode,
             learning_model=cfg.learning.model,
             supervisor_model=cfg.learning.supervisor,
+            supervisor_mode=cfg.learning.supervisor_mode,
+            task_permissions=cfg.security.task_permissions,
+            max_actions=cfg.assistant.max_actions,
+            task_timeout_s=cfg.assistant.task_timeout_s,
         )
         self.bus = EventBus()
         self.client = OpenCodeClient(
@@ -248,6 +254,7 @@ class Assistant:
         self._turn_screenshot: Path | None = None
         self._streaming_message: str = ""
         self._pending_permission: dict[str, Any] | None = None
+        self._permission_queue: dict[str, dict] = {}
         self._answering_permissions: set[str] = set()
         self._dictations: dict[asyncio.Task, str] = {}
         self._last_reject = False
@@ -312,6 +319,10 @@ class Assistant:
         self.state.learning_mode = new_cfg.learning.mode
         self.state.learning_model = new_cfg.learning.model
         self.state.supervisor_model = new_cfg.learning.supervisor
+        self.state.supervisor_mode = new_cfg.learning.supervisor_mode
+        self.state.task_permissions = new_cfg.security.task_permissions
+        self.state.max_actions = new_cfg.assistant.max_actions
+        self.state.task_timeout_s = new_cfg.assistant.task_timeout_s
         self.memory.max_entries = new_cfg.memory.max_entries
         self.client.set_model(new_model)
         self.state.model = new_cfg.assistant.model
@@ -572,13 +583,18 @@ class Assistant:
                 LOG.warning("No se pudo cerrar la voz a tiempo")
         for task in list(self._prompt_tasks):
             task.cancel()
+        if self.turn and self.turn.finished and not self.turn.finished.done():
+            try:
+                await asyncio.wait_for(self.executor.interrupt(), 2)
+            except Exception:
+                LOG.warning("OpenCode no confirmó la interrupción al cerrar")
         for task in (self._worker, self._events):
             if task is not None:
                 task.cancel()
         for task in (self._worker, self._events):
             if task is not None:
                 try:
-                    await asyncio.wait_for(task, timeout=1)
+                    await asyncio.wait_for(task, timeout=10)
                 except (asyncio.CancelledError, asyncio.TimeoutError, Exception):
                     pass
         try:
@@ -653,7 +669,8 @@ class Assistant:
         setattr(self.cfg.learning, key, value)
         setattr(
             self.state,
-            {"mode": "learning_mode", "model": "learning_model", "supervisor": "supervisor_model"}[key],
+            {"mode": "learning_mode", "model": "learning_model", "supervisor": "supervisor_model",
+             "supervisor_mode": "supervisor_mode"}[key],
             value,
         )
         self._publish_state()
@@ -785,9 +802,8 @@ class Assistant:
             self.state.truncated = False
             self.state.streaming = ""
             self.state.last_query = text
-            self.state.permission = None
+            self.clear_permissions()
             self.state.question = None
-            self._pending_permission = None
             self._last_reject = False
             self._publish_state()
             screenshot: Path | None = None
@@ -796,24 +812,26 @@ class Assistant:
                 await self.client.ensure_session()
                 self.state.session_id = self.client.session_id
                 if self.state.screen_enabled:
-                    screenshot = await asyncio.to_thread(capture_screen, self.cfg)
+                    screenshot = await capture_for_turn(self.cfg, capture_screen)
                     self._turn_screenshot = screenshot
                 files = None
-                if screenshot is not None:
+                if screenshot is not None and self.state.screen_enabled:
                     files = [{"uri": screenshot.as_uri(), "name": "screenshot.jpg"}]
                 self.turn = Turn(self, text)
-                self._running = asyncio.create_task(self.turn.run(screenshot, files))
+                self._running = asyncio.create_task(self.turn.run(screenshot if files else None, files))
                 try:
                     await self._running
                 except asyncio.CancelledError:
                     self.turn.status = "cancelled"
                     if asyncio.current_task().cancelling():
                         raise
-                    await self._fail("Consulta detenida.")
+                    await self._fail("Permiso rechazado. Consulta detenida." if self._last_reject else "Consulta detenida.")
                 except Exception:
                     self.turn.status = "failed"
                     raise
                 finally:
+                    self.clear_permissions()
+                    await self.turn.cleanup()
                     self.turn.stats.save(self.memory, self.turn.status)
                     self._previous_result = (self.turn.stats.id, self.turn.script)
                     self.turn = None
@@ -834,7 +852,9 @@ class Assistant:
                         pass
                 self._turn_screenshot = None
                 self.state.busy = False
-                self.state.permission = self._pending_permission = None
+                self.clear_permissions()
+                self.state.progress = ""
+                self.state.executor = "primary"
                 self.state.stall = None
                 self.state.streaming = ""
                 self._publish_state()
@@ -918,13 +938,38 @@ class Assistant:
                 LOG.exception("Error en el stream de eventos; reconectando")
                 await asyncio.sleep(2)
 
+    @property
+    def executor(self):
+        return self.turn.client if self.turn else self.client
+
+    def clear_permissions(self) -> None:
+        self._permission_queue.clear()
+        self._pending_permission = self.state.permission = None
+        self.state.permission_count = 0
+
+    async def _advance_permission(self, request_id: str) -> None:
+        if not request_id:
+            return
+        if not self._permission_queue.pop(request_id, None) and (self._pending_permission or {}).get("id") != request_id:
+            return
+        self.state.permission_count = len(self._permission_queue)
+        if (self._pending_permission or {}).get("id") == request_id:
+            self._pending_permission = self.state.permission = next(iter(self._permission_queue.values()), None)
+            if self._pending_permission:
+                await self.bus.publish("permission", self._pending_permission)
+                asyncio.create_task(show_panel())
+            else:
+                await self._disable_mic_for_permission()
+                await self.bus.publish("permission_cleared", {"id": request_id})
+        self._publish_state()
+
     async def _handle_event(self, event: dict[str, Any]) -> None:
         etype = event.get("type")
         data = event.get("data") or {}
         if not isinstance(data, dict):
             return
         session_id = data.get("sessionID")
-        if session_id != self.client.session_id:
+        if session_id != self.executor.session_id:
             return
         if not self.turn or not self.turn.finished or self.turn.finished.done():
             return
@@ -961,16 +1006,22 @@ class Assistant:
             self.state.busy = True
             self._publish_state()
         elif etype == "permission.asked":
-            if (
-                self._last_reject
-                or self._pending_permission
-                or self.turn.block
-                or self.turn.stats.tools > self.turn.limit
-            ):
-                await self.client.permission_reply(data["id"], "reject")
+            key = data.get("id")
+            if not key or key in self._permission_queue or key in self.turn.seen_permissions:
+                return
+            self.turn.seen_permissions.add(key)
+            if self._last_reject or self.turn.block or self.turn.actions > self.turn.limit:
+                await self.executor.permission_reply(key, "reject")
                 return
             data = dict(data)
+            # Only the local controller can mint a per-task capability.
+            data.pop("capability", None)
             data["question"] = permission_question(data)
+            self._permission_queue[key] = data
+            self.state.permission_count = len(self._permission_queue)
+            if self._pending_permission:
+                self._publish_state()
+                return
             self._pending_permission = data
             self.state.permission = data
             self.state.busy = True
@@ -978,56 +1029,68 @@ class Assistant:
             self._publish_state()
             asyncio.create_task(show_panel())
         elif etype == "permission.replied":
-            if not self._pending_permission or self._pending_permission["id"] != data.get("id"):
-                return
-            self._pending_permission = None
-            self.state.permission = None
-            await self._disable_mic_for_permission()
-            await self.bus.publish("permission_cleared", {"id": data.get("id")})
-            self._publish_state()
+            if not self._last_reject:
+                await self._advance_permission(data.get("id"))
 
     async def reply_permission(self, request_id: str, decision: str) -> None:
-        if decision not in {"once", "reject"}:
-            raise ValueError("Solo se permite aprobar una vez o rechazar")
+        if decision not in {"once", "reject", "task"}:
+            raise ValueError("Decisión inválida")
         if (
             request_id in self._answering_permissions
             or self._pending_permission is None
             or self._pending_permission.get("id") != request_id
         ):
             raise ValueError("La solicitud de permiso ya no está pendiente")
-        if self._pending_permission.get("action") == "workflow":
+        request = self._pending_permission
+        if self._pending_permission.get("action") == "workflow" and request_id not in self._permission_queue:
             if not self.turn or not self.turn.confirmation or self.turn.confirmation.done():
                 raise ValueError("Operación caducada")
-            self.turn.confirmation.set_result(decision == "once")
+            if decision == "task":
+                scope = self._pending_permission.get("capability")
+                if not scope or not self.state.task_permissions:
+                    raise ValueError("Esta operación requiere autorización individual")
+                self.turn.grants.add(scope)
+            self._last_reject = decision == "reject"
+            self.turn.record_permission(request, decision)
+            self.turn.confirmation.set_result(not self._last_reject)
             return
+        if decision == "task":
+            raise ValueError("Esta operación requiere autorización individual")
         self._last_reject = decision == "reject"
         self._answering_permissions.add(request_id)
         turn = self.turn
+        client = self.executor
         try:
-            await self.client.permission_reply(request_id, decision)
+            await client.permission_reply(request_id, decision)
+            if turn and self.turn is turn and client is self.executor:
+                turn.record_permission(request, decision)
         except OpenCodeError as exc:
             # Si OpenCode ya no conoce la solicitud (sesión reiniciada, timeout),
             # limpiamos igualmente el estado local para no dejar el popup pegado.
+            if self.turn is turn and client is self.executor and self._pending_permission is request:
+                self._last_reject = False
             if exc.status not in {404, 409}:
                 raise
             LOG.info("El permiso %s ya no existía en OpenCode", request_id)
+        except Exception:
+            if self.turn is turn and client is self.executor and self._pending_permission is request:
+                self._last_reject = False
+            raise
         finally:
             self._answering_permissions.discard(request_id)
         if (
             decision == "reject"
+            and self._last_reject
             and turn
             and self.turn is turn
             and turn.finished
             and not turn.finished.done()
         ):
-            await self.client.interrupt()
-        if (self._pending_permission or {}).get("id") != request_id:
-            return
-        self._pending_permission = None
-        self.state.permission = None
-        await self._disable_mic_for_permission()
-        await self.bus.publish("permission_cleared", {"id": request_id})
-        self._publish_state()
+            self.clear_permissions()
+            self._publish_state()
+            await client.interrupt()
+        if self.turn is turn and client is self.executor:
+            await self._advance_permission(request_id)
         await self._resume_mic_if_idle()
 
     async def _archive_session(self, session_id: str, reason: str) -> Path | None:
@@ -1275,7 +1338,7 @@ class Assistant:
             await self.voice.stop_speaking()
         await self._cancel_ptt()
         try:
-            await self.client.interrupt()
+            await self.executor.interrupt()
         except Exception:
             pass
         prompt_tasks = list(self._prompt_tasks)
@@ -1302,7 +1365,7 @@ class Assistant:
         if old_session:
             await self.client.retire(old_session, reason)
         self.client.session_id = ""
-        self._pending_permission = None
+        self.clear_permissions()
         self._pending_stale = []
         self._held_prompt = None
         self._stale_checked_session = ""
@@ -1394,7 +1457,7 @@ class Assistant:
             if self._running:
                 self._running.cancel()
             try:
-                await self.client.interrupt()
+                await self.executor.interrupt()
             except Exception:
                 LOG.exception("No se pudo interrumpir")
         while True:
@@ -1658,7 +1721,21 @@ def make_app(assistant: Assistant, token: str) -> web.Application:
             if request.path == "/stall":
                 if not assistant.turn:
                     raise ValueError("No hay atasco")
-                assistant.turn.decide(body.get("id"), body.get("choice"), body.get("context", ""))
+                assistant.turn.decide(body.get("id"), body.get("choice"), body.get("context", ""),
+                                      body.get("screenshot", False))
+            elif request.path == "/security":
+                value = body.get("task_permissions")
+                write_task_permissions(value, CONFIG_PATH)
+                assistant.state.task_permissions = assistant.cfg.security.task_permissions = value
+                if assistant.turn:
+                    assistant.turn.grants.clear()
+                assistant._publish_state()
+            elif request.path == "/limits":
+                key, value = body.get("key"), body.get("value")
+                write_task_limit(key, value, CONFIG_PATH)
+                setattr(assistant.cfg.assistant, key, value)
+                setattr(assistant.state, key, value)
+                assistant._publish_state()
             elif request.path == "/stale":
                 if (
                     not assistant._pending_stale
@@ -1683,6 +1760,8 @@ def make_app(assistant: Assistant, token: str) -> web.Application:
         return web.json_response({"ok": True})
 
     app.router.add_post("/learning", control)
+    app.router.add_post("/security", control)
+    app.router.add_post("/limits", control)
     app.router.add_post("/stall", control)
     app.router.add_post("/stale", control)
     app.router.add_get("/health", health)

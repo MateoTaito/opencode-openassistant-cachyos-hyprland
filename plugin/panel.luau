@@ -39,8 +39,15 @@ local stall_id = ""
 local stall_text = ""
 local dictated = ""
 local stall_sending = false
+local share_screen = false
 local stall_generation = 0
 local modes = { "off", "once", "continuous" }
+local supervisor_modes = { "advise", "resolve", "replace" }
+local supervisor_labels = { "Asesor", "Resolutivo", "Sustitución completa" }
+local limits = {
+  max_actions = { 40, 80, 160, 320 },
+  task_timeout_s = { 300, 600, 1200, 2400, 3600 },
+}
 
 local macro_actions = {
   { key = "screen", label = "Activar o desactivar la captura de pantalla" },
@@ -95,6 +102,14 @@ local function state_signature()
     tostring(state.learning_model),
     tostring(state.learning_error),
     tostring(state.supervisor_model),
+    tostring(state.supervisor_mode),
+    tostring(state.executor),
+    tostring(state.task_permissions),
+    tostring(state.max_actions),
+    tostring(state.task_timeout_s),
+    tostring(state.permission_count),
+    tostring(state.screen_enabled),
+    tostring(state.progress),
     tostring(state.stall and state.stall.id or ""),
     tostring(stall_generation),
     tostring(state.silent),
@@ -122,7 +137,9 @@ local function status_text()
     return "Sin daemon"
   end
   if state.permission then
-    return "Permiso pendiente" .. voice_mode()
+    local n = tonumber(state.permission_count) or 1
+    return (state.executor == "supervisor" and "Supervisor · " or "")
+      .. (n > 1 and (tostring(n) .. " permisos pendientes") or "Permiso pendiente")
   end
   if state.stall then
     return "Atasco · esperando tu decisión"
@@ -134,7 +151,8 @@ local function status_text()
     if state.tts_active then
       return "Hablando…" .. voice_mode()
     end
-    return "Procesando…" .. voice_mode()
+    return (state.executor == "supervisor" and "Supervisor · " or "")
+      .. ((state.progress or "") ~= "" and state.progress or "Procesando…") .. voice_mode()
   end
   if state.error and state.error ~= "" then
     return "Error" .. voice_mode()
@@ -188,10 +206,15 @@ local function permission_buttons()
   if not state.permission then
     return nil
   end
-  return ui.row({ gap = 8, align = "center" }, {
-    ui.button({ text = "Permitir una vez", onClick = "onAllowOnce" }),
-    ui.button({ text = "Rechazar", onClick = "onReject" }),
-  })
+  local actions = { ui.button({ text = "Permitir una vez", controlSize = "sm", onClick = "onAllowOnce" }) }
+  if state.task_permissions and state.permission.capability then
+    table.insert(actions, ui.button({
+      text = "Durante esta tarea", controlSize = "sm", onClick = "onAllowTask",
+      tooltip = "Solo para esta capacidad en la página indicada. Caduca al finalizar la tarea.",
+    }))
+  end
+  table.insert(actions, ui.button({ text = "Rechazar", controlSize = "sm", onClick = "onReject" }))
+  return ui.row({ gap = 6, align = "center" }, actions)
 end
 
 local function question_buttons()
@@ -485,8 +508,10 @@ end
 
 local function stall_view()
   local s = state.stall
+  local mode = supervisor_labels[variant_index(supervisor_modes, state.supervisor_mode or "resolve") + 1]
   local rows = {
-    ui.label({ text = "Atasco · " .. tostring(s.attempts or 0) .. " intentos", fontWeight = "bold", fontSize = 16 }),
+    ui.label({ text = "Pausa · " .. tostring(s.attempts or 0) .. " de " .. tostring(s.max_actions or 160)
+      .. " acciones", fontWeight = "bold", fontSize = 16 }),
     ui.scroll({ flexGrow = 1 }, {
       ui.label({ text = "Petición original\n" .. tostring(s.request), color = "on_surface" }),
       ui.label({ text = "Problema\n" .. tostring(s.reason), color = "error" }),
@@ -502,10 +527,18 @@ local function stall_view()
       onChange = "onContextChange",
     }),
     ui.label({ text = local_error, color = "error", fontSize = 12 }),
-    ui.button({ text = "Llamar al supervisor", enabled = not stall_sending, onClick = "onSupervisor" }),
-    ui.button({ text = "Seguir intentando (+4)", enabled = not stall_sending, onClick = "onRetry" }),
-    ui.button({ text = "Detener", enabled = not stall_sending, onClick = "onStop" }),
   }
+  if not s.exhausted then
+    if state.screen_enabled then
+      table.insert(rows, ui.row({ gap = 6, align = "center" }, {
+        ui.label({ text = "Adjuntar una captura nueva al supervisor", flexGrow = 1, fontSize = 12 }),
+        ui.toggle({ key = "share-" .. stall_id, checked = share_screen, onChange = "onShareScreen" }),
+      }))
+    end
+    table.insert(rows, ui.button({ text = "Llamar al supervisor · " .. mode, enabled = not stall_sending, onClick = "onSupervisor" }))
+    table.insert(rows, ui.button({ text = "Seguir intentando", enabled = not stall_sending, onClick = "onRetry" }))
+  end
+  table.insert(rows, ui.button({ text = "Detener", enabled = not stall_sending, onClick = "onStop" }))
   return ui.column({ flexGrow = 1, gap = 8 }, rows)
 end
 
@@ -546,6 +579,22 @@ local function model_setting(target, value, handler)
   }))
 end
 
+local function limit_setting(key, label, current, handler)
+  local options, selected = {}, nil
+  for i, n in ipairs(limits[key]) do
+    table.insert(options, key == "max_actions" and tostring(n) or string.format("%d min", n / 60))
+    if n == current then selected = i - 1 end
+  end
+  if not selected then
+    selected = #options
+    table.insert(options, tostring(current) .. (key == "task_timeout_s" and " s" or ""))
+  end
+  return settings_row(label, ui.select({
+    key = key, options = options, selectedIndex = selected, width = 120,
+    controlSize = "sm", onChange = handler,
+  }))
+end
+
 local function settings_view()
   local preparing = (state.stt_loading or "") ~= ""
   local engine = state.stt_backend == "tinyasr" and "TinyASR" or "Whisper"
@@ -583,6 +632,11 @@ local function settings_view()
     })),
     model_setting("model", state.learning_model, "onLearningPicker"),
     model_setting("supervisor", state.supervisor_model, "onSupervisorPicker"),
+    settings_row("Intervención del supervisor", ui.select({
+      key = "supervisor-mode", options = supervisor_labels, width = 180, controlSize = "sm",
+      selectedIndex = variant_index(supervisor_modes, state.supervisor_mode or "resolve"),
+      onChange = "onSupervisorMode",
+    })),
   }
   if (state.learning_error or "") ~= "" then
     table.insert(learning, ui.label({ text = state.learning_error, fontSize = 12, color = "error" }))
@@ -603,6 +657,15 @@ local function settings_view()
     }),
     settings_section("Voz y micrófono", voice),
     settings_section("Aprendizaje", learning),
+    settings_section("Seguridad y permisos", {
+      limit_setting("max_actions", "Acciones por tarea", state.max_actions or 160, "onActionLimit"),
+      limit_setting("task_timeout_s", "Duración máxima", state.task_timeout_s or 1200, "onTimeLimit"),
+      settings_row("Ofrecer permisos por tarea", ui.toggle({
+        key = "task-permissions", checked = state.task_permissions == true, onChange = "onTaskPermissions",
+      })),
+      ui.label({ text = "Solo para consultar una página o jugar contra un bot. Terminal, edición y formularios requieren permiso individual.",
+        color = "on_surface_variant", fontSize = 11 }),
+    }),
     settings_section("Atajos de teclado", macros and { macro_list() } or {}, ui.button({
       text = macros and "Ocultar" or "Mostrar",
       controlSize = "sm", variant = "ghost", onClick = "onToggleMacros",
@@ -730,7 +793,9 @@ local function sync(next_state)
       answer_expanded = false
     end
     if copy.stall then
+      if not copy.screen_enabled then share_screen = false end
       if copy.stall.id ~= stall_id then
+        share_screen = false
         stall_id = copy.stall.id
         stall_text = ""
         dictated = ""
@@ -793,6 +858,7 @@ function onOpen(_context)
   open_count = open_count + 1
   local_error = ""
   answer_expanded = false
+  share_screen = false
   set_page("chat")
   panel_open = true
   sync(noctalia.state.get("oa"))
@@ -882,10 +948,10 @@ local function setting(key, value)
   post_on_page("/learning", { key = key, value = value }, function(res)
     if not res or not res.ok then
       local message = api.error_text(res) or "Error de configuración"
-      if key == "mode" then settings_error = message else model_error = message end
+      if page == "settings" then settings_error = message else model_error = message end
     else
       settings_error = ""
-      if key ~= "mode" then set_page("settings") end
+      if page == "models" then set_page("settings") end
       refresh_state()
     end
     render()
@@ -898,12 +964,43 @@ function onLearningMode(index)
   if value and value ~= state.learning_mode then setting("mode", value) end
 end
 
+function onSupervisorMode(index)
+  local value = supervisor_modes[tonumber(index) + 1]
+  if value and value ~= state.supervisor_mode then setting("supervisor_mode", value) end
+end
+
+local function security_setting(path, body)
+  post_on_page(path, body, function(res)
+    settings_error = ""
+    if not res or not res.ok then settings_error = api.error_text(res) or "Error de configuración" end
+    refresh_state()
+    render()
+  end)
+end
+
+function onTaskPermissions(value)
+  security_setting("/security", { task_permissions = tostring(value) == "true" })
+end
+
+local function set_limit(key, index)
+  local value = limits[key][tonumber(index) + 1]
+  if value and value ~= state[key] then security_setting("/limits", {key = key, value = value}) end
+end
+
+function onActionLimit(index) set_limit("max_actions", index) end
+function onTimeLimit(index) set_limit("task_timeout_s", index) end
+
+function onShareScreen(value)
+  share_screen = tostring(value) == "true"
+end
+
 function onContextChange(text) stall_text = text or "" end
 local function resolve(choice)
   if not state.stall or stall_sending then return end
   stall_sending = true
   local current = stall_id
-  local ok = api.post("/stall", { id = current, choice = choice, context = stall_text }, function(res)
+  local ok = api.post("/stall", { id = current, choice = choice, context = stall_text,
+    screenshot = choice == "supervisor" and state.screen_enabled == true and share_screen }, function(res)
     if current ~= stall_id then return end
     if not res or not res.ok then
       stall_sending = false
@@ -1277,6 +1374,10 @@ end
 
 function onAllowOnce()
   reply("once")
+end
+
+function onAllowTask()
+  reply("task")
 end
 
 function onReject()

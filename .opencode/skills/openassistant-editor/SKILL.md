@@ -31,6 +31,7 @@ Trabaja siempre desde `$REPO` y luego sincroniza.
 | `src/openassistant/history.py` | Limpieza y orden del historial de conversación |
 | `src/openassistant/daemon.py` | Estado, cola, micrófono, permisos, spinner, Alt+N |
 | `src/openassistant/turns.py` | Seguimiento de tareas, aclaraciones, atascos y reanudación |
+| `src/openassistant/browser.py` | Firefox temporal, DOM y validación de la partida de invitado contra el bot |
 | `src/openassistant/memory.py` | SQLite, migración, filtrado y evidencia |
 | `src/openassistant/workflows.py` | Selección, versiones, validación y ejecución de procedimientos |
 | `src/openassistant/learning.py` | Entorno, modelos auxiliares, métricas y consolidación |
@@ -121,11 +122,12 @@ Defaults del repo: `src/openassistant/config.py` y `config/config.example.toml`.
 
 | Sección | Campos importantes |
 |---|---|
-| `[assistant]` | `model`, `steps`, `response_timeout_s`, `max_lines`, `max_chars`, `executive_mode`, `end_marker` |
+| `[assistant]` | `model`, `steps`, `response_timeout_s`, `max_actions`, `task_timeout_s`, `max_lines`, `max_chars`, `executive_mode`, `end_marker` |
 | `[screen]` | `enabled`, `mode`, `capture`, `quality` |
 | `[voice]` | `enabled`, `mic_node`, `stt_model`, `stt_language`, `tts_voice`, `vad_*`, `push_to_talk` |
 | `[memory]` | `enabled`, `auto_save`, `save_searches`, `max_entries`, `context_entries` |
-| `[learning]` | `mode`, `model`, `supervisor` |
+| `[learning]` | `mode`, `model`, `supervisor`, `supervisor_mode` |
+| `[security]` | `task_permissions` |
 | `[hotkeys]` | `screen`, `panel`, `mic`, `voice`, `reset`, `interrupt` |
 | `[server]` | `host`, `port` |
 
@@ -225,6 +227,9 @@ proyecto, no solo del usuario.
 
 ### Tareas largas y scripts reutilizables
 
+- El límite de cada etapa se renueva con avances comprobados. `max_actions` y
+  `task_timeout_s` incluyen al supervisor. Modos: `advise` (sin herramientas),
+  `resolve` (desbloquea y devuelve el control) y `replace` (termina la tarea).
 - El prompt del agente (`agent/openassistant.md`) define verificación tras cada
   input, límite de intentos, parada tras dos intentos sin progreso, prohibición
   de `while True`, `nohup` y procesos sin supervisión, y limpieza de temporales.
@@ -234,7 +239,10 @@ proyecto, no solo del usuario.
   `MAXIMUM STEPS REACHED`; si solo queda el aviso usa un mensaje limpio.
 - Los scripts generales reutilizables se guardan en
   `~/.local/share/openassistant/scripts/` (0700, `SCRIPTS_DIR` en `config.py`).
-  Los de un solo uso van en `/tmp` y se borran al terminar.
+  Los de un solo uso van en el directorio de `{"oa":"scratch"}` y se borran al terminar.
+- Pruebas de Firefox con HTML local: instala Firefox con `python -m playwright install firefox`
+  en el venv y ejecuta `OA_FIREFOX_TEST=1 .venv/bin/python -m unittest discover -s tests -p test_browser.py`.
+  No controles perfiles personales ni automatices partidas contra personas.
 - El instalador crea `scripts/`; `uninstall.sh --purge` lo borra, sin `--purge`
   se conserva.
 - Tras cambiar el prompt o los permisos, prueba una lectura permitida, una
@@ -265,7 +273,9 @@ openassistant speak "Prueba de voz"
 ```
 
 El micrófono se pausa durante el trabajo y se reanuda al terminar. Los permisos
-se confirman exclusivamente en el panel y una vez por operación.
+se confirman exclusivamente en el panel. Se puede autorizar la consulta de una
+URL concreta o una partida contra el bot durante la tarea. No otorgues permisos
+temporales para terminal, edición ni formularios.
 
 ### Notas y tareas
 
@@ -326,7 +336,7 @@ de conversación, no memoria.
 
 ### Diagnóstico de aprendizaje y rendimiento
 
-1. Ejecuta `openassistant metrics --days 7` y `openassistant scripts list`.
+1. Ejecuta `openassistant metrics --days 7`, `openassistant observations` y `openassistant scripts list`.
    Elige el intervalo pedido (1–90 días). Separa primary, learning y supervisor.
    Para comparar intervalos anidados resta totales y pondera las medias por
    sus tamaños de muestra (`first_token_samples`, `first_action_samples`,
@@ -381,7 +391,7 @@ de elevación siguen en deny. Ninguna decisión destructiva se autoriza por voz.
 
 - `plugin/dots.luau`: círculos rojo/azul, spinner de trabajo y nombre del modelo.
 - `plugin/panel.luau`: panel Alt+Z, estado, permisos, **Ver más** local y
-  **Configuración** (Conversación, Voz y micrófono, Aprendizaje y Atajos de teclado).
+  **Configuración** (Conversación, Voz y micrófono, Aprendizaje, Seguridad y permisos y Atajos de teclado).
 - `plugin/bridge.luau`: SSE del daemon y estado compartido `oa`.
 - `plugin/lib/api.luau`: helper HTTP/SSE.
 

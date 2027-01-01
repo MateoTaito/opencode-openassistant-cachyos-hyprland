@@ -28,6 +28,13 @@ class State:
     learning_mode: str = "off"
     learning_model: str = ""
     supervisor_model: str = ""
+    supervisor_mode: str = "resolve"
+    executor: str = "primary"
+    task_permissions: bool = True
+    max_actions: int = 160
+    task_timeout_s: int = 1200
+    progress: str = ""
+    permission_count: int = 0
     learning_active: bool = False
     learning_error: str = ""
     stall: dict[str, Any] | None = None

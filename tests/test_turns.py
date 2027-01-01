@@ -1,4 +1,6 @@
 import asyncio
+import copy
+import json
 import tempfile
 import time
 import unittest
@@ -42,6 +44,7 @@ class TurnTests(unittest.IsolatedAsyncioTestCase):
         a.client.interrupt = AsyncMock()
         a.client.advise = AsyncMock(return_value={"text": "{}", "tokens": {"input": 10}, "cost": 0.01})
         a.client.permission_reply = AsyncMock()
+        a.client.pending_permissions = AsyncMock(return_value=[])
         self.prompts = asyncio.Queue()
         self.messages = []
         a.client.prompt = AsyncMock(side_effect=lambda text, files: self.prompts.put_nowait(text))
@@ -197,7 +200,7 @@ class TurnTests(unittest.IsolatedAsyncioTestCase):
         follow = await self.prompt()
         self.assertIn("en el disco", follow)
         self.assertIn("Cambia de estrategia", follow)
-        self.assertEqual(self.a.turn.limit, 4)
+        self.assertGreaterEqual(self.a.turn.limit, self.a.cfg.assistant.steps)
         self.assertEqual(
             (await self.http.post("/stall", json={"id": key, "choice": "supervisor"})).status, 400
         )
@@ -223,6 +226,7 @@ class TurnTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_supervisor_independent_from_learning(self):
         a = self.a
+        a.set_learning("supervisor_mode", "advise")
         a.set_learning("supervisor", "provider/expert#high")
         a.client.advise.return_value = {"text": "Busca por extensión."}
         await self.prompt("abre el documento")
@@ -240,6 +244,7 @@ class TurnTests(unittest.IsolatedAsyncioTestCase):
         a.client.advise.assert_awaited_once()
 
     async def test_supervisor_failure_never_retries_automatically(self):
+        self.a.set_learning("supervisor_mode", "advise")
         self.a.client.advise.side_effect = TimeoutError
         await self.prompt("ejemplo")
         await self.answer("Atasco: error")
@@ -250,7 +255,7 @@ class TurnTests(unittest.IsolatedAsyncioTestCase):
         await self.done()
         self.a.client.advise.assert_awaited_once()
 
-    async def test_native_failures_and_four_attempt_budget(self):
+    async def test_native_failures_and_progress_after_retry(self):
         await self.prompt("tarea")
         for i in range(2):
             await self.event("tool.called", input={"command": str(i)})
@@ -259,14 +264,14 @@ class TurnTests(unittest.IsolatedAsyncioTestCase):
         await self.event("execution.interrupted")
         await self.choose("retry")
         await self.prompt()
-        for i in range(4):
+        for i in range(30):
             await self.event("tool.called", input={"command": "new" + str(i)})
-            await self.event("tool.success", metadata={"exit": 0})
-        self.assertEqual(self.a.client.interrupt.await_count, 2)
-        await self.event("execution.interrupted")
-        await self.stall()
-        self.assertEqual(self.a.state.stall["attempts"], 6)
-        await self.choose("stop")
+            await self.event(
+                "tool.success", metadata={"exit": 0}, content=[{"type": "text", "text": str(i)}]
+            )
+        self.assertEqual(self.a.client.interrupt.await_count, 1)
+        self.assertGreater(self.a.turn.limit, 32)
+        await self.answer("Completada")
         await self.done()
 
     async def test_long_progress_not_a_stall_and_verified_result(self):
@@ -464,6 +469,341 @@ class TurnTests(unittest.IsolatedAsyncioTestCase):
         await self.event("execution.interrupted")
         await self.done()
         self.assertEqual(report(a.memory, 1)["runs"][0]["result"], "cancelled")
+
+    async def request_permission(self, key, session="ses_test"):
+        await self.a._handle_event(
+            {
+                "type": "permission.asked",
+                "data": {
+                    "id": key,
+                    "sessionID": session,
+                    "action": "shell",
+                    "resources": ["echo demo"],
+                    "capability": "forged",
+                },
+            }
+        )
+
+    async def test_parallel_permissions_fifo_and_stale_retry(self):
+        a = self.a
+        await self.prompt("ejemplo")
+        for key in ["a", "b", "a", "c"]:
+            await self.request_permission(key)
+        self.assertEqual(a.state.permission_count, 3)
+        self.assertNotIn("capability", a.state.permission)
+        for key, choice in [("a", "task"), ("b", "once")]:
+            with self.assertRaises(ValueError):
+                await a.reply_permission(key, choice)
+        a.client.permission_reply.assert_not_called()
+        await a.reply_permission("a", "once")
+        self.assertEqual(a.state.permission["id"], "b")
+        await a.reply_permission("b", "once")
+        self.assertEqual(a.state.permission["id"], "c")
+        await self.event("execution.interrupted")
+        await self.stall()
+        self.assertIsNone(a.state.permission)
+        self.assertEqual(a.state.permission_count, 0)
+        await self.choose("retry", "navegador")
+        await self.prompt()
+        await self.request_permission("c")
+        await self.request_permission("d")
+        self.assertEqual(a.state.permission["id"], "d")
+        await a.reply_permission("d", "once")
+        await self.answer("Listo")
+        await self.done()
+        self.assertEqual(
+            [c.args for c in a.client.permission_reply.await_args_list],
+            [("a", "once"), ("b", "once"), ("d", "once")],
+        )
+
+    async def test_parallel_failures_do_not_reject_retry(self):
+        a = self.a
+        await self.prompt("tarea")
+        for key in ("a", "b"):
+            await self.event("tool.called", id=key, name="shell", input={"command": key})
+            await self.request_permission(key)
+        for key in ("a", "b"):
+            await self.event(
+                "tool.failed", id=key, error={"message": "Permission denied: external_directory"}
+            )
+        await self.event("execution.interrupted")
+        await self.choose("retry")
+        await self.prompt()
+        await self.event("tool.called", id="c", name="shell", input={"command": "c"})
+        await self.request_permission("c")
+        self.assertEqual(a.state.permission["id"], "c")
+        a.client.permission_reply.assert_not_called()
+        await a.reply_permission("c", "once")
+        await self.event("tool.success", id="c", content=[{"type": "text", "text": "ok"}])
+        await self.answer("Listo")
+        await self.done()
+        self.assertIn("Listo", a.state.answer)
+
+    async def test_remote_orphan_reconciled_before_retry(self):
+        a = self.a
+        await self.prompt("tarea")
+        await self.request_permission("old")
+        a.client.pending_permissions.return_value = [{"id": "old"}]
+        await self.event("execution.interrupted")
+        await self.choose("retry")
+        await self.prompt()
+        a.client.permission_reply.assert_awaited_once_with("old", "reject")
+        await self.request_permission("current")
+        self.assertEqual(a.state.permission["id"], "current")
+        await a.reply_permission("current", "once")
+        await self.answer("Listo")
+        await self.done()
+
+    async def test_cleanup_only_owns_its_scratch_and_browser(self):
+        other = self.root / "keep.log"
+        other.write_text("unrelated")
+        with patch("openassistant.turns.STATE_DIR", self.root):
+            await self.prompt("ejemplo")
+            browser = self.a.turn.browser
+            browser.close = AsyncMock()
+            await self.answer('{"oa":"scratch"}')
+            prompt = await self.prompt()
+            directory = Path(self.a.turn.scratch.name)
+            self.assertIn(str(directory), prompt)
+            (directory / "test.py").write_text("pass")
+            (directory / "test.log").symlink_to(other)
+            await self.a.interrupt()
+            await self.done()
+        browser.close.assert_awaited_once()
+        self.assertFalse(directory.exists())
+        self.assertTrue(other.exists())
+
+    async def test_browser_bot_once_per_task_and_history(self):
+        a = self.a
+        self.assertIn('"action":"bot"', await self.prompt("juega al ajedrez contra un bot"))
+
+        async def bot(obj):
+            for _ in range(12):
+                await a.turn.browser._allow("Jugar", "Prueba", "bot:demo")
+                a.turn.browser.progress("bot_move", "Jugada")
+                a.turn.browser.progress("bot_verified", "Tablero verificado")
+            return "Partida: 1-0"
+
+        a.turn.browser.run = bot
+        await self.answer('{"oa":"browser","action":"bot"}')
+        async with asyncio.timeout(1):
+            while not a.state.permission:
+                await asyncio.sleep(0.001)
+        await a.reply_permission(a.state.permission["id"], "task")
+        await self.done()
+        self.assertIn("Partida: 1-0", a.state.answer)
+        self.assertIn("Partida: 1-0", str(a.memory.history("ses_test", self.messages)))
+        row = report(a.memory, 1)["runs"][0]
+        self.assertEqual((row["result"], row["tools"]), ("success", 13))
+
+    async def test_scoped_permission_expires_and_can_be_revoked(self):
+        a = self.a
+        await self.prompt("navegador")
+
+        async def grant(key):
+            task = asyncio.create_task(a.turn.confirm("Leer", "ejemplo", key))
+            await asyncio.sleep(0)
+            await a.reply_permission(a.state.permission["id"], "task")
+            self.assertTrue(await task)
+
+        await grant("inspect:https://example.org/")
+        self.assertTrue(await a.turn.confirm("Leer", "ejemplo", "inspect:https://example.org/"))
+        self.assertNotIn("inspect:https://example.org/x", a.turn.grants)
+        for value, expected in [("false", 400), (False, 200), (True, 200)]:
+            response = await self.http.post("/security", json={"task_permissions": value})
+            self.assertEqual(response.status, expected)
+        self.assertFalse(a.turn.grants)
+        await grant("bot:demo")
+        await self.answer("Listo")
+        await self.done()
+        await self.prompt("otra consulta")
+        self.assertFalse(a.turn.grants)
+        await self.answer("Ok")
+        await self.done()
+
+    async def test_global_limit_does_not_expand_with_progress(self):
+        self.a.cfg.assistant.max_actions = 3
+        await self.prompt("prueba")
+        for i in range(3):
+            await self.event("tool.called", input={"i": i})
+            await self.event("tool.success", content=[{"type": "text", "text": str(i)}])
+        await self.event("tool.called", input={"i": 4})
+        await self.event("execution.interrupted")
+        key = await self.stall()
+        self.assertTrue(self.a.state.stall["exhausted"])
+        with self.assertRaises(ValueError):
+            self.a.turn.decide(key, "retry", "")
+        await self.choose("stop")
+        await self.done()
+
+    async def test_panel_limits_and_mode_are_persistent_and_bounded(self):
+        for key, value, status in [
+            ("max_actions", 80, 200),
+            ("task_timeout_s", 2400, 200),
+            ("model", 1, 400),
+            ("task_timeout_s", 0, 400),
+            ("max_actions", True, 400),
+            ("max_actions", 999999, 400),
+        ]:
+            res = await self.http.post("/limits", json={"key": key, "value": value})
+            self.assertEqual(res.status, status)
+        for mode, status in [("replace", 200), ("unknown", 400)]:
+            res = await self.http.post("/learning", json={"key": "supervisor_mode", "value": mode})
+            self.assertEqual(res.status, status)
+        settings = load_config(self.cfg)
+        self.assertEqual(settings.learning.supervisor_mode, "replace")
+        self.assertEqual(settings.assistant.max_actions, 80)
+        self.assertEqual(settings.assistant.task_timeout_s, 2400)
+        self.assertEqual(self.a.state.max_actions, 80)
+        self.assertEqual(self.a.state.task_timeout_s, 2400)
+
+    async def test_deadline_cancels_and_cleans_browser(self):
+        self.a.cfg.assistant.task_timeout_s = 0.08
+        await self.prompt("prueba")
+        browser = self.a.turn.browser
+        browser.close = AsyncMock()
+        await self.request_permission("a")
+        await self.done()
+        browser.close.assert_awaited_once()
+        self.a.client.interrupt.assert_awaited_once()
+        self.assertIn("tiempo máximo", self.a.state.error)
+        self.assertIsNone(self.a.state.permission)
+
+    async def test_step_limit_resumes_only_after_new_progress(self):
+        await self.prompt("prueba")
+        await self.event("tool.called", name="read", input={"path": "example"})
+        await self.event("tool.success", content=[{"type": "text", "text": "dato"}])
+        await self.answer("MAXIMUM STEPS REACHED")
+        self.assertIn("Continuación verificada", await self.prompt())
+        await self.answer("MAXIMUM STEPS REACHED")
+        await self.choose("stop")
+        await self.done()
+
+    async def start_executor(self, mode):
+        a = self.a
+        a.set_learning("supervisor_mode", mode)
+        a.set_learning("supervisor", "provider/demo#high")
+        other = copy.copy(a.client)
+        other.session_id = "ses_executor"
+        other.permission_reply = AsyncMock()
+        a.client.temporary = AsyncMock(return_value=other)
+        a.client.discard = AsyncMock()
+        a.client.request = AsyncMock()
+        await self.prompt("Prueba")
+        await self.answer("Atasco: falta verificar")
+        await self.choose("supervisor", "aclaración")
+        prompt = await self.prompt()
+        self.assertIn("aclaración", prompt)
+        self.assertIn("falta verificar", prompt)
+        self.assertEqual(a.state.executor, "supervisor")
+        self.assertEqual(a.client.session_id, "ses_test")
+        a.client.temporary.assert_awaited_once_with("supervisor", "provider/demo#high", execute=True)
+        await self.request_permission("wrong")
+        self.assertIsNone(a.state.permission)
+        await self.request_permission("ok", "ses_executor")
+        await a.reply_permission("ok", "once")
+        other.permission_reply.assert_awaited_once_with("ok", "once")
+        a.client.permission_reply.assert_not_called()
+        return other
+
+    async def executive_answer(self, text, verified=True):
+        async def send(kind, **kw):
+            await self.a._handle_event(
+                {"type": "session." + kind, "data": {"sessionID": "ses_executor", **kw}}
+            )
+
+        if verified:
+            await send("tool.called", name="read", input={"path": "demo"})
+            await send("tool.success", content=[{"type": "text", "text": "ok"}])
+        self.messages.insert(
+            0,
+            {
+                "type": "assistant",
+                "id": "msg_supervisor",
+                "time": {"created": int(time.time() * 1000)},
+                "content": [{"type": "text", "text": text}],
+            },
+        )
+        await send("execution.succeeded")
+
+    async def test_supervisor_resolves_and_hands_back_with_verified_progress(self):
+        other = await self.start_executor("resolve")
+        await self.executive_answer('{"oa":"resume","summary":"alternativa comprobada"}')
+        self.assertIn("alternativa comprobada", await self.prompt())
+        self.assertEqual(self.a.state.executor, "primary")
+        self.a.client.discard.assert_awaited_once_with(other)
+        await self.answer("Éxito")
+        await self.done()
+        roles = {x["role"]: x["tools"] for x in report(self.a.memory, 1)["runs"]}
+        self.assertEqual(roles, {"primary": 0, "supervisor": 1})
+
+    async def test_supervisor_cannot_hand_back_unverified_success(self):
+        other = await self.start_executor("resolve")
+        await self.executive_answer('{"oa":"resume","summary":"supuesto avance"}', False)
+        await self.choose("stop")
+        await self.done()
+        self.a.client.discard.assert_awaited_once_with(other)
+        self.assertTrue(self.prompts.empty())
+
+    async def test_supervisor_replacement_preserves_session_and_history(self):
+        other = await self.start_executor("replace")
+        await self.executive_answer(
+            '{"oa":"result","answer":"Terminado","status":"success","evidence":"verificado"}'
+        )
+        await self.done()
+        self.assertIn("Terminado", self.a.state.answer)
+        self.assertIn("Terminado", str(self.a.memory.history("ses_test", [])))
+        self.assertEqual(self.a.client.session_id, "ses_test")
+        self.a.client.discard.assert_awaited_once_with(other)
+        self.assertFalse(self.a.client.request.await_args.args[2]["resume"])
+        self.assertTrue(self.prompts.empty())
+
+    async def test_explicit_screenshot_one_intervention_only(self):
+        self.a.set_learning("supervisor_mode", "advise")
+        self.a.state.screen_enabled = True
+        await self.prompt("Ejemplo")
+        await self.answer("Atasco: falta dato")
+        path = self.root / "demo.jpg"
+        path.write_bytes(b"demo")
+        with patch("openassistant.turns.capture_screen", return_value=path) as shot:
+            key = await self.stall()
+            with self.assertRaises(ValueError):
+                self.a.turn.decide(key, "retry", "", True)
+            self.a.turn.decide(key, "supervisor", "", True)
+            await self.prompt()
+            self.assertEqual(self.a.client.advise.await_args.kwargs["files"][0]["uri"], path.as_uri())
+            await self.answer("Atasco: otra vez")
+            await self.choose("supervisor")
+            await self.prompt()
+            self.assertNotIn("files", self.a.client.advise.await_args.kwargs)
+            shot.assert_called_once()
+        await self.answer("Final")
+        await self.done()
+        self.assertFalse(path.exists())
+
+    async def test_observations_are_local_and_sanitized(self):
+        a = self.a
+        a.set_learning("mode", "continuous")
+        await self.prompt("navegador usuario privado")
+        await self.event("tool.input.started", id="tool-x", name="shell")
+        await self.event("tool.called", id="tool-x", input={"command": "privado"})
+        await self.event(
+            "tool.failed", id="tool-x", error={"message": "Permission denied: external_directory"}
+        )
+        await self.answer("Atasco: sin progreso")
+        await self.choose("stop", "privado")
+        await self.done()
+        obs = a.memory.observations()
+        self.assertEqual(obs[0]["stage"], "shell")
+        self.assertIn("external_directory", obs[0]["problems"])
+        self.assertEqual(obs[0]["status"], "pending")
+        self.assertNotIn("privado", json.dumps(obs))
+        self.assertFalse(a.memory.list())
+        a.client.advise.assert_not_called()
+        self.assertIn("external_directory", await self.prompt("otra tarea en el navegador"))
+        await self.answer("Atasco: prueba")
+        await self.choose("stop")
+        await self.done()
 
     async def test_stall_does_not_submit_late_dictation(self):
         a = self.a

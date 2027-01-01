@@ -137,11 +137,11 @@ def report(store, days):
         return {"days": days, "runs": [dict(r) for r in rows], "evidence": [dict(r) for r in evidence]}
 
 
-async def auxiliary(client, store, role, model, prompt):
+async def auxiliary(client, store, role, model, prompt, files=None):
     stats = Metrics(model, role)
     status = "failed"
     try:
-        data = await client.advise(role, model, prompt)
+        data = await client.advise(role, model, prompt, **({"files": files} if files else {}))
         stats.usage(data)
         text = data["text"].strip()
         if not text:

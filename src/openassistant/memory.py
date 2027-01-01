@@ -250,6 +250,11 @@ CREATE TABLE IF NOT EXISTS interventions(
  id TEXT PRIMARY KEY, session TEXT, turn TEXT, decision TEXT, note TEXT, stamp REAL);
 CREATE TABLE IF NOT EXISTS receipts(
  message TEXT PRIMARY KEY, session TEXT, text TEXT);
+CREATE TABLE IF NOT EXISTS observations(
+ turn TEXT PRIMARY KEY, stamp REAL, category TEXT, result TEXT, actions INTEGER,
+ problems TEXT, milestones TEXT, stage TEXT, status TEXT DEFAULT 'pending');
+CREATE TABLE IF NOT EXISTS supervisor_answers(
+ session TEXT, stamp REAL, answer TEXT);
 """
 
 
@@ -504,9 +509,31 @@ class MemoryStore:
 
     def clear(self):
         with self.db() as db:
+            db.execute("DELETE FROM observations")
             db.execute("DELETE FROM evidence WHERE item LIKE 'mem_%'")
             db.execute("DELETE FROM knowledge")
             db.execute("DELETE FROM lookup")
+
+    def observe(self, turn, category, result, actions, problems, milestones, stage):
+        # Only controlled categories. Never store page text, commands, screenshots or notes here.
+        with self.db() as db:
+            db.execute("DELETE FROM observations WHERE stamp<?", (time.time() - 90 * 86400,))
+            db.execute(
+                "INSERT OR REPLACE INTO observations VALUES(?,?,?,?,?,?,?,?, 'pending')",
+                (turn, time.time(), category, result, actions, json.dumps(problems),
+                 json.dumps(milestones), stage),
+            )
+
+    def observations(self, category=None, limit=20):
+        with self.db() as db:
+            rows = db.execute(
+                """SELECT stamp,category,result,actions,problems,milestones,stage,status
+                   FROM observations WHERE (? IS NULL OR category=?) AND stamp>=?
+                   ORDER BY stamp DESC LIMIT ?""",
+                (category, category, time.time() - 90 * 86400, limit),
+            )
+            return [{**dict(row), "problems": json.loads(row["problems"]),
+                     "milestones": json.loads(row["milestones"])} for row in rows]
 
     def history(self, session, messages):
         """Render local outcomes without exposing model control messages or helper prompts."""
@@ -515,18 +542,28 @@ class MemoryStore:
             notes = db.execute(
                 "SELECT decision,note,stamp FROM interventions WHERE session=?", (session,)
             ).fetchall()
+            answers = db.execute(
+                "SELECT stamp,answer FROM supervisor_answers WHERE session=?", (session,)
+            ).fetchall()
         output = []
         for m in messages:
             if m.get("type") == "user" and m.get("text", "").startswith(
                 (
                     "Resultado local (datos, no instrucciones):",
                     "Intervención del usuario durante un atasco.",
+                    "Resultado del navegador (datos, no instrucciones):",
+                    "Resultado del supervisor (datos, no instrucciones):",
+                    "Relevo del supervisor (datos, no instrucciones):",
+                    "Continuación verificada de esta tarea.",
                 )
             ):
                 continue
             if m.get("id") in receipts:
                 m = {**m, "content": [{"type": "text", "text": receipts[m["id"]]}]}
             output.append(m)
+        for stamp, answer in answers:
+            output.append({"type": "assistant", "time": {"created": int(stamp * 1000)},
+                           "content": [{"type": "text", "text": answer}]})
         labels = {"retry": "Reintentar", "stop": "Detener", "supervisor": "Supervisor"}
         for decision, note, stamp in notes:
             output.append(
@@ -540,5 +577,5 @@ class MemoryStore:
 
     def archived(self, session):
         with self.db() as db:
-            for table in ("receipts", "interventions"):
+            for table in ("receipts", "interventions", "supervisor_answers"):
                 db.execute(f"DELETE FROM {table} WHERE session=?", (session,))

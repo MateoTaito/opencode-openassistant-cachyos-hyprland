@@ -11,9 +11,16 @@
   o identificadores de aplicaciones. Estos datos llegan al proveedor.
 - Si habilitas el aprendizaje, un modelo adicional recibe datos de esa tarea
   (petición, resultado, ejemplos de llamadas y aclaraciones). El supervisor
-  recibe un resumen similar solo si lo eliges en el atasco. No se adjuntan
-  capturas ni conversaciones archivadas a esas generaciones. Los filtros de
+  recibe un resumen con acciones, contexto, errores y aclaraciones solo si lo
+  eliges en el atasco. Puede recibir una captura nueva si el punto rojo está
+  activo y marcas la opción en esa pausa. Los modos ejecutores también reciben
+  resultados de las herramientas que usan. Los filtros de
   secretos son parciales: evita dictarlos o mostrarlos en pantalla.
+- La consulta web autorizada comparte extractos del texto visible, enlaces y
+  etiquetas de controles con el modelo que la ejecuta. Una URL puede incluir
+  datos sensibles. Revisa el destino y evita introducir información privada.
+  La partida contra el bot se procesa localmente en Firefox y se comunica con
+  Chess.com. El navegador usa un perfil temporal separado del habitual.
 
 OpenCode usa el proveedor configurado (`opencode-go` por defecto). El modelo
 `deepseek-v4.1-flash` procesa las imágenes y el texto en el servicio remoto del proveedor.
@@ -25,7 +32,9 @@ Desactivar TinyASR conserva esos archivos para poder reutilizarlos sin conexión
 
 ## Qué se guarda
 
-- Capturas: `/tmp/openassistant/screen-*.jpg`, borradas al terminar la consulta.
+- Capturas: `/tmp/openassistant/screen-*.jpg`, borradas al terminar la consulta
+  salvo `screen.keep_screenshots`. Las capturas para el supervisor se eliminan
+  siempre al finalizar. Borrar un archivo local no retira datos ya enviados.
 - Audio: nunca se guarda; se procesa en memoria.
 - Historial de OpenCode: la sesión oculta conserva los mensajes actuales en la
   base de datos local de OpenCode (igual que cualquier sesión).
@@ -36,9 +45,10 @@ Desactivar TinyASR conserva esos archivos para poder reutilizarlos sin conexión
   se borra con `uninstall.sh --purge` o eliminando la carpeta.
 - Logs: las transcripciones solo se registran si `privacy.log_prompts = true`.
 - Estado local: `~/.local/state/openassistant/`. `knowledge.sqlite3` (0600)
-  incluye recuerdos, evidencias por aplicación y métricas de hasta 90 días.
+  incluye recuerdos, evidencias por aplicación, métricas y observaciones de
+  tareas incompletas de hasta 90 días.
   Conserva las aclaraciones y resultados locales hasta archivarlos. El comando
-  `openassistant memory clear --yes` borra conocimientos y su evidencia;
+  `openassistant memory clear --yes` borra conocimientos, observaciones y evidencia de memoria;
   conserva las métricas, el archivo de sesiones, scripts y el `memory.json`
   antiguo. `environment.json` se regenera al iniciar el servicio.
 - Notas y tareas: `~/.local/state/openassistant/notas.md` (0600). Es un

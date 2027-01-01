@@ -22,7 +22,12 @@ jobs:
       - name: Privacidad
         run: python scripts/privacy.py
       - name: Tests
-        run: python scripts/check.py -v
+        env:
+          OA_FIREFOX_TEST: "1"
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/oa-browsers
+        run: |
+          python -m playwright install --with-deps firefox
+          python scripts/check.py -v
       - name: Panel
         run: |
           sudo apt-get update

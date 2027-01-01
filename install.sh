@@ -101,6 +101,9 @@ else
   fi
 fi
 
+info "Preparando Firefox aislado para la automatización web"
+"$VENV/bin/python" -m playwright install firefox || warn "Firefox no disponible; ejecuta $VENV/bin/python -m playwright install firefox para reintentar."
+
 for bin in openassistant openassistantd openassistant-launch openassistant-screenshot; do
   ln -sf "$VENV/bin/$bin" "$BIN_DIR/$bin"
 done

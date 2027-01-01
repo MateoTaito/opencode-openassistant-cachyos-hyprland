@@ -27,7 +27,11 @@ Este plugin aporta la interfaz de OpenAssistant dentro de Noctalia:
   **TinyASR (experimental)** cambia la transcripción local mediante
   `POST /voice/stt` y muestra el motor activo. Al apagarlo se vuelve a Whisper.
 - **Aprendizaje**: cambia el modo, el modelo de aprendizaje o el supervisor
-  (`POST /learning`). Los modelos auxiliares pueden heredar el principal.
+  (`POST /learning`). Los modelos auxiliares pueden heredar el principal. El
+  supervisor puede aconsejar, desbloquear o asumir la tarea completa.
+- **Seguridad y permisos**: límites de acciones y tiempo (`POST /limits`) y
+  permisos temporales (`POST /security`). El panel ofrece **Durante esta tarea**
+  solo para consultar una página o jugar una partida contra un bot.
 - **Atajos de teclado**: **Mostrar** consulta `GET /hotkeys` y despliega
   las combinaciones actuales. **Ocultar** vuelve a plegarlas.
 

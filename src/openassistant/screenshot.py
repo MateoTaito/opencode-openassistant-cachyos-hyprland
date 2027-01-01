@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import subprocess
@@ -53,12 +54,16 @@ def capture_screen(cfg: Config) -> Path | None:
     if not cfg.screen.enabled or cfg.screen.mode == "off":
         return None
     outdir = Path(tempfile.gettempdir()) / "openassistant"
-    outdir.mkdir(parents=True, exist_ok=True)
+    outdir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if outdir.is_symlink() or outdir.stat().st_uid != os.getuid():
+        return None
     try:
         os.chmod(outdir, 0o700)
+        fd, name = tempfile.mkstemp(dir=outdir, prefix="screen-", suffix=".jpg")
+        os.close(fd)
     except OSError:
-        pass
-    path = outdir / f"screen-{int(time.time() * 1000)}.jpg"
+        return None
+    path = Path(name)
     args = ["grim", "-t", "jpeg", "-q", str(cfg.screen.quality)]
     if cfg.screen.capture == "focused":
         output = focused_output()
@@ -67,18 +72,33 @@ def capture_screen(cfg: Config) -> Path | None:
     args.append(str(path))
     try:
         result = _run(args, timeout=10)
+        if result.returncode == 0 and path.stat().st_size > 0:
+            return path
     except (OSError, subprocess.TimeoutExpired):
-        return None
-    if result.returncode != 0 or not path.exists() or path.stat().st_size == 0:
-        return None
-    return path
+        pass
+    path.unlink(missing_ok=True)
+    return None
+
+
+async def capture_for_turn(cfg, capture=capture_screen):
+    # Cancelling to_thread doesn't stop grim. Keep ownership of its output until it exits.
+    task = asyncio.create_task(asyncio.to_thread(capture, cfg))
+    try:
+        return await asyncio.shield(task)
+    except asyncio.CancelledError:
+        def remove(future):
+            if not future.cancelled() and not future.exception() and (image := future.result()):
+                image.unlink(missing_ok=True)
+
+        task.add_done_callback(remove)
+        raise
 
 
 def cleanup_screenshots(cfg: Config, keep: Path | None = None) -> None:
     if cfg.screen.keep_screenshots:
         return
     outdir = Path(tempfile.gettempdir()) / "openassistant"
-    if not outdir.exists():
+    if not outdir.exists() or outdir.is_symlink() or outdir.stat().st_uid != os.getuid():
         return
     now = time.time()
     for path in outdir.glob("screen-*.jpg"):
